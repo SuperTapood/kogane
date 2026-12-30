@@ -13,10 +13,14 @@ import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.loader.BatCaveReader
+import eu.kanade.tachiyomi.ui.reader.loader.OnlinePageFetcher
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
+import eu.kanade.tachiyomi.util.storage.isStripedPlaceholder
 import eu.kanade.tachiyomi.util.storage.saveTo
+import eu.kanade.tachiyomi.util.storage.webPFileSize
 import eu.kanade.tachiyomi.util.system.ImageUtil
 import eu.kanade.tachiyomi.util.system.e
 import eu.kanade.tachiyomi.util.system.launchIO
@@ -25,6 +29,7 @@ import eu.kanade.tachiyomi.util.system.withIOContext
 import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.system.writeText
 import java.io.File
+import java.io.IOException
 import java.util.*
 import java.util.zip.*
 import kotlinx.coroutines.CancellationException
@@ -53,6 +58,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import nl.adaptivity.xmlutil.serialization.XML
 import okhttp3.Response
+import okio.buffer
+import okio.source
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -368,24 +375,29 @@ class Downloader(
                 page.status = Page.State.LoadPage
                 try {
                     page.imageUrl = download.source.getImageUrl(page)
-                } catch (e: Throwable) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
                     page.status = Page.State.Error
                 }
             }
 
-            // Start downloading images, consider we can have downloaded images already
-            // Concurrently do 2 pages at a time
-            pageList.asFlow()
-                .flatMapMerge(concurrency = 2) { page ->
-                    flow {
-                        withIOContext { getOrDownloadImage(page, download, tmpDir) }
-                        emit(page)
-                    }.flowOn(Dispatchers.IO)
-                }
-                .collect {
-                    // Do when page is downloaded.
-                    notifier.onProgressChange(download)
-                }
+            // A website reader has a single current page. Keep it scoped to this chapter and
+            // stop on failure instead of requesting the same broken image for every later page.
+            val website = BatCaveReader.create(context, download.source.baseUrl, download.chapter.url)
+            try {
+                val fetcher = website?.let { OnlinePageFetcher(download.source, chapterCache, it) }
+                pageList.asFlow()
+                    .flatMapMerge(concurrency = if (fetcher == null) 2 else 1) { page ->
+                        flow {
+                            withIOContext { getOrDownloadImage(page, download, tmpDir, fetcher) }
+                            emit(page)
+                        }.flowOn(Dispatchers.IO)
+                    }
+                    .collect { notifier.onProgressChange(download) }
+            } finally {
+                website?.close()
+            }
 
             // Do after download completes
 
@@ -458,9 +470,10 @@ class Downloader(
         page: Page,
         download: Download,
         tmpDir: UniFile,
+        fetcher: OnlinePageFetcher?,
     ) {
-        // If the image URL is empty, do nothing
-        if (page.imageUrl == null) {
+        // The shared fetcher can still resolve a missing image URL.
+        if (page.imageUrl == null && fetcher == null) {
             return
         }
 
@@ -478,14 +491,14 @@ class Downloader(
         try {
             // If the image is already downloaded, do nothing. Otherwise download from network
             val file = when {
-                imageFile != null -> imageFile
-                chapterCache.isImageInCache(page.imageUrl!!) -> moveImageFromCache(
-                    chapterCache.getImageFile(
-                        page.imageUrl!!,
-                    ),
-                    tmpDir,
-                    filename,
-                )
+                imageFile != null && (fetcher == null || imageFile.isValidPartialPage(page)) -> imageFile
+                fetcher != null -> {
+                    val key = fetcher.fetch(page)
+                    if (imageFile != null && !imageFile.delete()) throw IOException("Cannot replace invalid page")
+                    copyImageFromCache(chapterCache.getImageFile(key), tmpDir, filename)
+                }
+                chapterCache.isImageInCache(page.imageUrl!!) ->
+                    copyImageFromCache(chapterCache.getImageFile(page.imageUrl!!), tmpDir, filename)
                 else -> downloadImage(page, download.source, tmpDir, filename)
             }
 
@@ -497,10 +510,21 @@ class Downloader(
             page.status = Page.State.Ready
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
-            // Mark this page as error and allow to download the remaining
+            // Stop the serial website session on failure. Independent downloads can continue.
             page.progress = 0
             page.status = Page.State.Error
+            if (fetcher != null) throw e
             notifier.onError(e.message, chapName, download.manga.title)
+        }
+    }
+
+    // Older builds may have left a complete gray WebP in the unfinished directory.
+    private fun UniFile.isValidPartialPage(page: Page): Boolean {
+        val size = length()
+        if (size < 12 || ImageUtil.findImageType { openInputStream() } == null) return false
+        return openInputStream().source().buffer().use { input ->
+            val expected = input.webPFileSize()
+            (expected == null || size >= expected) && !input.isStripedPlaceholder(page.imageUrl.orEmpty(), expected)
         }
     }
 
@@ -553,17 +577,20 @@ class Downloader(
      * @param tmpDir the temporary directory of the download.
      * @param filename the filename of the image.
      */
-    private fun moveImageFromCache(cacheFile: File, tmpDir: UniFile, filename: String): UniFile {
-        val tmpFile = tmpDir.createFile("$filename.tmp")!!
-        cacheFile.inputStream().use { input ->
-            tmpFile.openOutputStream().use { output ->
-                input.copyTo(output)
+    private fun copyImageFromCache(cacheFile: File, tmpDir: UniFile, filename: String): UniFile {
+        // A reader can still have a stream pointing to this cache entry. Let the LRU evict it.
+        val type = ImageUtil.findImageType { cacheFile.inputStream() } ?: throw IOException("Invalid cached image")
+        val tmpFile = tmpDir.createFile("$filename.tmp") ?: throw IOException("Cannot create page")
+        try {
+            cacheFile.inputStream().use { input ->
+                tmpFile.openOutputStream().use { output -> input.copyTo(output) }
             }
+            if (!tmpFile.renameTo("$filename.${type.extension}")) throw IOException("Cannot finish page")
+            return tmpFile
+        } catch (e: Exception) {
+            tmpFile.delete()
+            throw e
         }
-        val extension = ImageUtil.findImageType(cacheFile.inputStream()) ?: return tmpFile
-        tmpFile.renameTo("$filename.${extension.extension}")
-        cacheFile.delete()
-        return tmpFile
     }
 
     /**

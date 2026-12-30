@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
-import co.touchlab.kermit.Logger
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.cache.PlaceholderImageException
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -40,6 +39,7 @@ class HttpPageLoader internal constructor(
 
     override val isLocal: Boolean = false
 
+    private val fetcher = OnlinePageFetcher(source, chapterCache, website)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
@@ -47,6 +47,8 @@ class HttpPageLoader internal constructor(
      */
     private val queue = PriorityBlockingQueue<PriorityPage>()
 
+    // Accessed only by the serial consumer. A visible page or an explicit retry still runs.
+    private var pausePreload = false
     private val preloadSize = preferences.preloadSize().get().coerceAtLeast(0)
 
     init {
@@ -56,7 +58,7 @@ class HttpPageLoader internal constructor(
                     emit(runInterruptible { queue.take() })
                 }
             }
-                .filter { it.page.status is Page.State.Queue }
+                .filter { it.page.status is Page.State.Queue && (it.priority > 0 || !pausePreload) }
                 .collect {
                     _loadPage(it.page, it.forceDownload, allowSearch = it.priority > 0)
                 }
@@ -207,49 +209,12 @@ class HttpPageLoader internal constructor(
         }
     }
 
-    private fun Exception.canRecover(): Boolean =
-        this is PlaceholderImageException || (this is HttpException && (code == 403 || code == 404 || code == 410))
-
     private suspend fun loadPrimary(page: ReaderPage, forceDownload: Boolean): String {
         if (forceDownload) {
             page.status = Page.State.LoadPage
             refreshImageUrl(page)
         }
-        if (page.imageUrl.isNullOrEmpty()) {
-            page.status = Page.State.LoadPage
-            page.imageUrl = source.getImageUrl(page)
-        }
-        var imageUrl = page.imageUrl!!
-
-        if (forceDownload || !chapterCache.isImageInCache(imageUrl)) {
-            page.status = Page.State.DownloadImage
-            try {
-                chapterCache.putImageToCache(imageUrl, source.getImage(page))
-            } catch (e: Exception) {
-                val reader = website ?: throw e
-                if (!e.canRecover()) throw e
-                val replacement = reader.imageUrl(page.number) ?: throw e
-                if (forceDownload || !chapterCache.isImageInCache(replacement)) {
-                    val bytes = reader.imageData(replacement)
-                    when {
-                        bytes != null -> try {
-                            chapterCache.putWebsiteImageToCache(replacement, bytes)
-                        } catch (e: PlaceholderImageException) {
-                            Logger.w { "BatCaveReader website also returned a placeholder (${bytes.size} bytes)" }
-                            throw e
-                        }
-                        replacement != imageUrl -> {
-                            val request = Page(page.index, page.url, replacement)
-                            chapterCache.putImageToCache(replacement, source.getImage(request))
-                        }
-                        else -> throw e
-                    }
-                }
-                page.imageUrl = replacement
-                imageUrl = replacement
-            }
-        }
-        return imageUrl
+        return fetcher.fetch(page, forceDownload)
     }
 
     private suspend fun _loadPage(page: ReaderPage, forceDownload: Boolean, allowSearch: Boolean) {
@@ -269,15 +234,17 @@ class HttpPageLoader internal constructor(
                 try {
                     loadPrimary(page, forceDownload)
                 } catch (e: Exception) {
-                    if (!e.canRecover()) throw e
+                    if (!e.isRecoverablePageFailure()) throw e
                     alternate() ?: throw e
                 }
             }
+            pausePreload = false
             page.cacheKey = imageUrl
             page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }
             page.status = Page.State.Ready
         } catch (e: Throwable) {
             if (website != null) {
+                pausePreload = true
                 page.imageFailure = when {
                     e is PlaceholderImageException -> ReaderPage.ImageFailure.Placeholder
                     e is HttpException && e.code == 429 -> ReaderPage.ImageFailure.RateLimited

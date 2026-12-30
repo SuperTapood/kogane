@@ -29,6 +29,48 @@ import org.junit.jupiter.api.Test
 
 class HttpPageLoaderTest {
     @Test
+    fun `downloads reuse the validated replacement for the same page without a second request`() = runBlocking {
+        val source = mockk<HttpSource>()
+        val cache = mockk<ChapterCache>()
+        val website = mockk<ReaderWebsite>()
+        val page = Page(3, imageUrl = "old")
+        val response = mockk<Response>()
+        every { cache.isImageInCache("old") } returns false
+        every { cache.isImageInCache("new") } returns false andThen true
+        coEvery { source.getImage(page) } returns response
+        every { cache.putImageToCache("old", response) } throws PlaceholderImageException()
+        coEvery { website.imageUrl(4, refresh = false) } returns "new"
+        coEvery { website.imageData("new") } returns ByteArray(20)
+        every { cache.putWebsiteImageToCache("new", any()) } returns Unit
+
+        val fetcher = OnlinePageFetcher(source, cache, website)
+        assertEquals("new", fetcher.fetch(page))
+        assertEquals("new", page.imageUrl)
+        assertEquals("new", fetcher.fetch(page))
+        coVerify(exactly = 1) { source.getImage(any()) }
+        coVerify(exactly = 1) { website.imageData("new") }
+        verify(exactly = 1) { cache.putWebsiteImageToCache("new", any()) }
+    }
+
+    @Test
+    fun `a broken download cannot reuse a second placeholder as a completed page`() = runBlocking {
+        val source = mockk<HttpSource>()
+        val cache = mockk<ChapterCache>()
+        val website = mockk<ReaderWebsite>()
+        val page = Page(0, imageUrl = "original")
+        every { cache.isImageInCache(any()) } returns false
+        coEvery { source.getImage(page) } throws HttpException(403)
+        coEvery { website.imageUrl(1, refresh = false) } returns "replacement"
+        coEvery { website.imageData("replacement") } returns ByteArray(20)
+        every { cache.putWebsiteImageToCache("replacement", any()) } throws PlaceholderImageException()
+
+        val result = runCatching { OnlinePageFetcher(source, cache, website).fetch(page) }
+        assertTrue(result.exceptionOrNull() is PlaceholderImageException)
+        assertEquals("original", page.imageUrl)
+        assertFalse(page.status is Page.State.Ready)
+    }
+
+    @Test
     fun `RIFF size detects a truncated WebP without consuming the page`() {
         val header = Buffer().writeUtf8("RIFF").writeIntLe(115954).writeUtf8("WEBPVP8 ")
         val original = header.snapshot()
@@ -124,7 +166,7 @@ class HttpPageLoaderTest {
         every { preferences.preloadSize().get() } returns 0
         coEvery { source.getImage(page) } returns first
         every { cache.putImageToCache(bad, first) } throws PlaceholderImageException()
-        coEvery { website.imageUrl(4) } returns good
+        coEvery { website.imageUrl(4, refresh = true) } returns good
         coEvery { website.imageData(good) } returns null
         coEvery { source.getImage(match { it.index == 3 && it.imageUrl == good }) } returns second
         every { cache.putImageToCache(good, second) } returns Unit
@@ -151,7 +193,7 @@ class HttpPageLoaderTest {
         every { preferences.preloadSize().get() } returns 0
         coEvery { source.getImage(any()) } returns mockk<Response>()
         every { cache.putImageToCache(any(), any()) } throws PlaceholderImageException()
-        coEvery { website.imageUrl(4) } returns original.replace("first", "second")
+        coEvery { website.imageUrl(4, refresh = true) } returns original.replace("first", "second")
         coEvery { website.imageData(any()) } returns null
         val loader = HttpPageLoader(ReaderChapter(Chapter.create()), source, cache, preferences, website)
         try {
@@ -159,7 +201,7 @@ class HttpPageLoaderTest {
             withTimeout(5000) { page.statusFlow.first { it is Page.State.Error } }
             assertEquals(original, page.imageUrl)
             assertEquals(ReaderPage.ImageFailure.Placeholder, page.imageFailure)
-            coVerify(exactly = 1) { website.imageUrl(any()) }
+            coVerify(exactly = 1) { website.imageUrl(any(), any()) }
             verify(exactly = 2) { cache.putImageToCache(any(), any()) }
         } finally {
             loader.recycle()
@@ -177,7 +219,7 @@ class HttpPageLoaderTest {
         val bytes = ByteArray(20)
         every { preferences.preloadSize().get() } returns 0
         coEvery { source.getImage(page) } throws HttpException(403)
-        coEvery { website.imageUrl(4) } returns url
+        coEvery { website.imageUrl(4, refresh = true) } returns url
         coEvery { website.imageData(url) } returns bytes
         every { cache.putWebsiteImageToCache(url, bytes) } returns Unit
         val loader = HttpPageLoader(ReaderChapter(Chapter.create()), source, cache, preferences, website)
@@ -204,7 +246,7 @@ class HttpPageLoaderTest {
             loader.retryPage(page)
             withTimeout(5000) { page.statusFlow.first { it is Page.State.Error } }
             assertEquals(ReaderPage.ImageFailure.RateLimited, page.imageFailure)
-            coVerify(exactly = 0) { website.imageUrl(any()) }
+            coVerify(exactly = 0) { website.imageUrl(any(), any()) }
         } finally {
             loader.recycle()
         }

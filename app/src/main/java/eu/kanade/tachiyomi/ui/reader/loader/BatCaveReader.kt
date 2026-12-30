@@ -6,6 +6,7 @@ import android.os.Looper
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebMessageCompat
@@ -26,7 +27,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 interface ReaderWebsite {
-    suspend fun imageUrl(number: Int): String?
+    suspend fun imageUrl(number: Int, refresh: Boolean = false): String?
     suspend fun imageData(url: String): ByteArray?
     fun close()
 }
@@ -43,9 +44,13 @@ internal class BatCaveReader private constructor(
             WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)
     }
 
-    override suspend fun imageUrl(number: Int): String? = withContext(Dispatchers.Main.immediate) {
+    override suspend fun imageUrl(number: Int, refresh: Boolean): String? = withContext(Dispatchers.Main.immediate) {
         val url = "$chapter#page-$number"
+        // Loading the same hash can leave both an expired document and a cached placeholder
+        // in place. An explicit Retry gets a new document without clearing other sites' data.
+        if (refresh) destroyBrowser()
         val view = browser ?: createBrowser().also { browser = it }
+        view.settings.cacheMode = if (refresh) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         view.loadUrl(url)
         val result = withTimeoutOrNull(10_000) {
             var candidate: String? = null
@@ -57,6 +62,7 @@ internal class BatCaveReader private constructor(
                     view.evaluateJavascript(
                         """
                         (() => {
+                            if (document.readyState === 'loading') return '';
                             const img = document.querySelector('img.reader__item[alt="Page: $number"]');
                             return img?.currentSrc || img?.src || '';
                         })()
