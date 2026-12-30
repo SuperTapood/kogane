@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.data.cache.PlaceholderImageException
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.model.Page
@@ -92,6 +93,71 @@ class HttpPageLoaderTest {
             verify(exactly = 1) { cache.putImageToCache(fresh, response) }
         } finally {
             chapter.state = ReaderChapter.State.Wait
+            loader.recycle()
+        }
+    }
+
+    @Test
+    fun `website replacement stays on the same host chapter and page`() {
+        val chapter = "https://batcave.biz/reader/10574/69767"
+        val valid = "https://img.batcave.biz/img/11/10574/69767/4-scan.jpg?s=sample"
+        assertTrue(BatCaveReader.matchesPage(valid, chapter, 4))
+        assertFalse(BatCaveReader.matchesPage(valid, chapter, 5))
+        assertFalse(BatCaveReader.matchesPage(valid, "$chapter-extra", 4))
+        assertFalse(BatCaveReader.matchesPage(valid.replace("69767", "69770"), chapter, 4))
+        assertFalse(BatCaveReader.matchesPage(valid.replace("https:", "http:"), chapter, 4))
+        assertFalse(BatCaveReader.matchesPage(valid.replace(".biz/", ".biz.example.org/"), chapter, 4))
+    }
+
+    @Test
+    fun `striped response is replaced and the working link is retained for reopen`() = runBlocking {
+        val bad = "https://img.batcave.biz/img/11/10574/69767/4-bad.jpg"
+        val good = bad.replace("bad", "scan")
+        val page = ReaderPage(3, imageUrl = bad).apply { status = Page.State.Error }
+        val source = mockk<HttpSource>()
+        val cache = mockk<ChapterCache>()
+        val preferences = mockk<PreferencesHelper>()
+        val website = mockk<ReaderWebsite>(relaxUnitFun = true)
+        val first = mockk<Response>()
+        val second = mockk<Response>()
+        every { preferences.preloadSize().get() } returns 0
+        coEvery { source.getImage(page) } returns first
+        every { cache.putImageToCache(bad, first) } throws PlaceholderImageException()
+        coEvery { website.imageUrl(4, bad) } returns good
+        coEvery { source.getImage(match { it.index == 3 && it.imageUrl == good }) } returns second
+        every { cache.putImageToCache(good, second) } returns Unit
+        val loader = HttpPageLoader(ReaderChapter(Chapter.create()), source, cache, preferences, website)
+        try {
+            loader.retryPage(page)
+            withTimeout(5000) { page.statusFlow.first { it is Page.State.Ready } }
+            assertEquals(good, page.imageUrl)
+            verify(exactly = 1) { cache.putImageToCache(good, second) }
+        } finally {
+            loader.recycle()
+        }
+        verify(exactly = 1) { website.close() }
+    }
+
+    @Test
+    fun `a second placeholder cannot become a ready page or trigger another fallback`() = runBlocking {
+        val original = "https://img.batcave.biz/img/11/10574/69767/4-first.jpg"
+        val page = ReaderPage(3, imageUrl = original).apply { status = Page.State.Error }
+        val source = mockk<HttpSource>()
+        val cache = mockk<ChapterCache>()
+        val preferences = mockk<PreferencesHelper>()
+        val website = mockk<ReaderWebsite>(relaxUnitFun = true)
+        every { preferences.preloadSize().get() } returns 0
+        coEvery { source.getImage(any()) } returns mockk<Response>()
+        every { cache.putImageToCache(any(), any()) } throws PlaceholderImageException()
+        coEvery { website.imageUrl(4, original) } returns original.replace("first", "second")
+        val loader = HttpPageLoader(ReaderChapter(Chapter.create()), source, cache, preferences, website)
+        try {
+            loader.retryPage(page)
+            withTimeout(5000) { page.statusFlow.first { it is Page.State.Error } }
+            assertEquals(original, page.imageUrl)
+            coVerify(exactly = 1) { website.imageUrl(any(), any()) }
+            verify(exactly = 2) { cache.putImageToCache(any(), any()) }
+        } finally {
             loader.recycle()
         }
     }

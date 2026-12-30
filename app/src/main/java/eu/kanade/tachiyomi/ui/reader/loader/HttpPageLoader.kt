@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.data.cache.PlaceholderImageException
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -31,6 +32,7 @@ class HttpPageLoader(
     private val source: HttpSource,
     private val chapterCache: ChapterCache = Injekt.get(),
     private val preferences: PreferencesHelper = Injekt.get(),
+    private val website: ReaderWebsite? = null,
 ) : PageLoader() {
 
     override val isLocal: Boolean = false
@@ -64,6 +66,7 @@ class HttpPageLoader(
     override fun recycle() {
         super.recycle()
         scope.cancel()
+        website?.close()
         queue.clear()
 
         // Cache current page list progress for online chapters to allow a faster reopen
@@ -217,11 +220,21 @@ class HttpPageLoader(
                 page.status = Page.State.LoadPage
                 page.imageUrl = source.getImageUrl(page)
             }
-            val imageUrl = page.imageUrl!!
+            var imageUrl = page.imageUrl!!
 
             if (forceDownload || !chapterCache.isImageInCache(imageUrl)) {
                 page.status = Page.State.DownloadImage
-                chapterCache.putImageToCache(imageUrl, source.getImage(page))
+                try {
+                    chapterCache.putImageToCache(imageUrl, source.getImage(page))
+                } catch (e: PlaceholderImageException) {
+                    val replacement = website?.imageUrl(page.number, imageUrl) ?: throw e
+                    val request = Page(page.index, page.url, replacement)
+                    if (forceDownload || !chapterCache.isImageInCache(replacement)) {
+                        chapterCache.putImageToCache(replacement, source.getImage(request))
+                    }
+                    page.imageUrl = replacement
+                    imageUrl = replacement
+                }
             }
 
             page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }

@@ -227,7 +227,7 @@ class ChapterCache(private val context: Context) {
             val source = response.body.source()
             val expected = source.webPFileSize()
             if (source.isStripedPlaceholder(imageUrl, expected)) {
-                throw IOException("Source returned a placeholder instead of a page")
+                throw PlaceholderImageException()
             }
             val written = editor.newOutputStream(0).sink().buffer().use { it.writeAll(source) }
             if (written < 12 || (expected != null && written < expected)) {
@@ -257,3 +257,5 @@ class ChapterCache(private val context: Context) {
         return "${chapter.manga_id}${chapter.url}"
     }
 }
+
+internal class PlaceholderImageException : IOException("Source returned a placeholder instead of a page")
