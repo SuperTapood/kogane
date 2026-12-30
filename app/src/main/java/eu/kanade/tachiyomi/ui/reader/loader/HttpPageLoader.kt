@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.loader
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.cache.PlaceholderImageException
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -226,11 +227,22 @@ class HttpPageLoader(
                 page.status = Page.State.DownloadImage
                 try {
                     chapterCache.putImageToCache(imageUrl, source.getImage(page))
-                } catch (e: PlaceholderImageException) {
-                    val replacement = website?.imageUrl(page.number, imageUrl) ?: throw e
-                    val request = Page(page.index, page.url, replacement)
+                } catch (e: Exception) {
+                    val reader = website ?: throw e
+                    if (e !is PlaceholderImageException &&
+                        !(e is HttpException && (e.code == 403 || e.code == 404 || e.code == 410))
+                    ) throw e
+                    val replacement = reader.imageUrl(page.number) ?: throw e
                     if (forceDownload || !chapterCache.isImageInCache(replacement)) {
-                        chapterCache.putImageToCache(replacement, source.getImage(request))
+                        val bytes = reader.imageData(replacement)
+                        when {
+                            bytes != null -> chapterCache.putWebsiteImageToCache(replacement, bytes)
+                            replacement != imageUrl -> {
+                                val request = Page(page.index, page.url, replacement)
+                                chapterCache.putImageToCache(replacement, source.getImage(request))
+                            }
+                            else -> throw e
+                        }
                     }
                     page.imageUrl = replacement
                     imageUrl = replacement

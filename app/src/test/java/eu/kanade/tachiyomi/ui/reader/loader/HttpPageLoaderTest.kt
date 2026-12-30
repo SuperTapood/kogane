@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.cache.PlaceholderImageException
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -123,7 +124,8 @@ class HttpPageLoaderTest {
         every { preferences.preloadSize().get() } returns 0
         coEvery { source.getImage(page) } returns first
         every { cache.putImageToCache(bad, first) } throws PlaceholderImageException()
-        coEvery { website.imageUrl(4, bad) } returns good
+        coEvery { website.imageUrl(4) } returns good
+        coEvery { website.imageData(good) } returns null
         coEvery { source.getImage(match { it.index == 3 && it.imageUrl == good }) } returns second
         every { cache.putImageToCache(good, second) } returns Unit
         val loader = HttpPageLoader(ReaderChapter(Chapter.create()), source, cache, preferences, website)
@@ -149,14 +151,58 @@ class HttpPageLoaderTest {
         every { preferences.preloadSize().get() } returns 0
         coEvery { source.getImage(any()) } returns mockk<Response>()
         every { cache.putImageToCache(any(), any()) } throws PlaceholderImageException()
-        coEvery { website.imageUrl(4, original) } returns original.replace("first", "second")
+        coEvery { website.imageUrl(4) } returns original.replace("first", "second")
+        coEvery { website.imageData(any()) } returns null
         val loader = HttpPageLoader(ReaderChapter(Chapter.create()), source, cache, preferences, website)
         try {
             loader.retryPage(page)
             withTimeout(5000) { page.statusFlow.first { it is Page.State.Error } }
             assertEquals(original, page.imageUrl)
-            coVerify(exactly = 1) { website.imageUrl(any(), any()) }
+            coVerify(exactly = 1) { website.imageUrl(any()) }
             verify(exactly = 2) { cache.putImageToCache(any(), any()) }
+        } finally {
+            loader.recycle()
+        }
+    }
+
+    @Test
+    fun `same URL can load through the browser after direct HTTP failure`() = runBlocking {
+        val url = "https://img.batcave.biz/img/11/10574/69768/4-scan.jpg"
+        val page = ReaderPage(3, imageUrl = url).apply { status = Page.State.Error }
+        val source = mockk<HttpSource>()
+        val cache = mockk<ChapterCache>()
+        val preferences = mockk<PreferencesHelper>()
+        val website = mockk<ReaderWebsite>(relaxUnitFun = true)
+        val bytes = ByteArray(20)
+        every { preferences.preloadSize().get() } returns 0
+        coEvery { source.getImage(page) } throws HttpException(403)
+        coEvery { website.imageUrl(4) } returns url
+        coEvery { website.imageData(url) } returns bytes
+        every { cache.putWebsiteImageToCache(url, bytes) } returns Unit
+        val loader = HttpPageLoader(ReaderChapter(Chapter.create()), source, cache, preferences, website)
+        try {
+            loader.retryPage(page)
+            withTimeout(5000) { page.statusFlow.first { it is Page.State.Ready } }
+            coVerify(exactly = 1) { source.getImage(any()) }
+            verify(exactly = 1) { cache.putWebsiteImageToCache(url, bytes) }
+        } finally {
+            loader.recycle()
+        }
+    }
+
+    @Test
+    fun `rate limits do not trigger a second request`() = runBlocking {
+        val page = ReaderPage(3, imageUrl = "https://img.batcave.biz/page.jpg").apply { status = Page.State.Error }
+        val source = mockk<HttpSource>()
+        val preferences = mockk<PreferencesHelper>()
+        val website = mockk<ReaderWebsite>(relaxUnitFun = true)
+        every { preferences.preloadSize().get() } returns 0
+        coEvery { source.getImage(page) } throws HttpException(429)
+        val loader = HttpPageLoader(ReaderChapter(Chapter.create()), source, mockk(), preferences, website)
+        try {
+            loader.retryPage(page)
+            withTimeout(5000) { page.statusFlow.first { it is Page.State.Error } }
+            coVerify(exactly = 0) { website.imageUrl(any()) }
         } finally {
             loader.recycle()
         }

@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.cache
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import co.touchlab.kermit.Logger
 import com.jakewharton.disklrucache.DiskLruCache
@@ -19,6 +20,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.Response
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.buffer
 import okio.sink
 import okio.source
@@ -214,7 +217,16 @@ class ChapterCache(private val context: Context) {
      * @throws IOException image error.
      */
     @Throws(IOException::class)
-    fun putImageToCache(imageUrl: String, response: Response) {
+    fun putImageToCache(imageUrl: String, response: Response) = cacheBody(imageUrl, response.body)
+
+    internal fun putWebsiteImageToCache(imageUrl: String, bytes: ByteArray) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Invalid website image")
+        cacheBody(imageUrl, bytes.toResponseBody())
+    }
+
+    private fun cacheBody(imageUrl: String, body: ResponseBody) {
         // Initialize editor (edits the values for an entry).
         var editor: DiskLruCache.Editor? = null
 
@@ -224,7 +236,7 @@ class ChapterCache(private val context: Context) {
             editor = diskCache.edit(key) ?: throw IOException("Unable to edit key")
 
             // Get OutputStream and write image with Okio.
-            val source = response.body.source()
+            val source = body.source()
             val expected = source.webPFileSize()
             if (source.isStripedPlaceholder(imageUrl, expected)) {
                 throw PlaceholderImageException()
@@ -237,7 +249,7 @@ class ChapterCache(private val context: Context) {
             diskCache.flush()
             editor.commit()
         } finally {
-            response.body.close()
+            body.close()
             editor?.abortUnlessCommitted()
         }
     }
