@@ -277,7 +277,7 @@ class WebtoonPageHolder(
         val imageUrl = if (withOpenInWebView) {
             page?.imageUrl
         } else {
-            viewer.activity.viewModel.getChapterUrl(page?.chapter?.chapter)
+            viewer.activity.viewModel.getWebViewUrl(page)
         }
         return errorLayout!!.configureView(imageUrl)
     }

@@ -11,6 +11,16 @@ import org.junit.jupiter.api.Test
 
 class ReaderStateTest {
     @Test
+    fun `BatCave fallback opens the selected page and leaves other chapter links intact`() {
+        val page = ReaderPage(12)
+        val chapter = "https://batcave.biz/reader/10574/69770"
+        assertEquals("$chapter#page-13", page.webViewUrl("$chapter#page-1"))
+        val other = "https://example.org/reader/1#chapter"
+        assertEquals(other, page.webViewUrl(other))
+        assertNull(page.webViewUrl(null))
+    }
+
+    @Test
     fun `saved position stays inside the available chapter`() {
         val chapter = ReaderChapter(Chapter.create())
         assertNull(chapter.startPage)

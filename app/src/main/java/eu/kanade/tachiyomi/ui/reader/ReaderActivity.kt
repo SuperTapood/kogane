@@ -1610,7 +1610,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     page.chapter.pageLoader?.retryPage(page)
                     extraPage?.let { it.chapter.pageLoader?.retryPage(it) }
                 }
-                9 -> openMangaInBrowser()
+                9 -> openMangaInBrowser(page)
                 3 -> extraPage?.let { shareImage(it) }
                 4 -> extraPage?.let { saveImage(it) }
                 5 -> extraPage?.let { showSetCoverPrompt(it) }
@@ -1930,9 +1930,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         return true
     }
 
-    private fun openMangaInBrowser() {
+    private fun openMangaInBrowser(page: ReaderPage? = viewer?.getCurrentPages()?.first) {
         val source = viewModel.getSource() ?: return
-        val chapterUrl = viewModel.getChapterUrl() ?: return
+        val chapterUrl = viewModel.getWebViewUrl(page) ?: return
 
         val intent = WebViewActivity.newIntent(
             applicationContext,

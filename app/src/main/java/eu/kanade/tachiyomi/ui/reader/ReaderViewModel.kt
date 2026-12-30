@@ -726,6 +726,9 @@ class ReaderViewModel(
             ?: try { source.getChapterUrl(manga, chapter) } catch (_: Exception) { null }
     }
 
+    fun getWebViewUrl(page: ReaderPage?): String? =
+        if (page == null) getChapterUrl() else page.webViewUrl(getChapterUrl(page.chapter.chapter))
+
     fun getSource() = manga?.source?.let { sourceManager.getOrStub(it) } as? HttpSource
 
     /**

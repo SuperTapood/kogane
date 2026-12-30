@@ -36,6 +36,11 @@ open class ReaderPage(
     val isEndPage get() = endPageConfidence?.let { it > 0 && it > (startPageConfidence ?: 0) }
     val isStartPage get() = startPageConfidence?.let { it > 0 && it > (endPageConfidence ?: 0) }
 
+    internal fun webViewUrl(chapterUrl: String?): String? {
+        if (chapterUrl == null || !chapterUrl.startsWith("https://batcave.biz/reader/")) return chapterUrl
+        return chapterUrl.substringBefore('#') + "#page-$number"
+    }
+
     fun isFromSamePage(page: ReaderPage): Boolean =
         index == page.index && chapter.chapter.id == page.chapter.chapter.id
 }
