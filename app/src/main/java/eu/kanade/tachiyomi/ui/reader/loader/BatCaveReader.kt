@@ -11,6 +11,7 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import co.touchlab.kermit.Logger
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
@@ -54,7 +55,12 @@ internal class BatCaveReader private constructor(
                 if (view.url != url) continue
                 val value = suspendCancellableCoroutine<String> { continuation ->
                     view.evaluateJavascript(
-                        """document.querySelector('img.reader__item[alt="Page: $number"]')?.src || ''""",
+                        """
+                        (() => {
+                            const img = document.querySelector('img.reader__item[alt="Page: $number"]');
+                            return img?.currentSrc || img?.src || '';
+                        })()
+                        """.trimIndent(),
                     ) { continuation.resume(it) }
                 }
                 val src = Json.parseToJsonElement(value).jsonPrimitive.content
@@ -62,7 +68,10 @@ internal class BatCaveReader private constructor(
             }
             candidate
         }
-        if (result == null) destroyBrowser()
+        if (result == null) {
+            Logger.w { "BatCaveReader could not locate a matching image" }
+            destroyBrowser()
+        }
         result
     }
 
@@ -81,7 +90,7 @@ internal class BatCaveReader private constructor(
                 """
                 (async () => {
                     try {
-                        const response = await fetch(${JsonPrimitive(url)}, {redirect: 'error', cache: 'no-store'});
+                        const response = await fetch(${JsonPrimitive(url)}, {redirect: 'error'});
                         if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/')) {
                             throw Error();
                         }
@@ -96,7 +105,10 @@ internal class BatCaveReader private constructor(
                 null,
             )
             withTimeoutOrNull(10_000) { reply.await() }.also {
-                if (it == null) destroyBrowser()
+                if (it == null) {
+                    Logger.w { "BatCaveReader received no readable image" }
+                    destroyBrowser()
+                }
             }
         } finally {
             pending = null

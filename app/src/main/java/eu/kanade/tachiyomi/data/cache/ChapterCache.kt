@@ -222,7 +222,12 @@ class ChapterCache(private val context: Context) {
     internal fun putWebsiteImageToCache(imageUrl: String, bytes: ByteArray) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Invalid website image")
+        if (bounds.outWidth <= 1 || bounds.outHeight <= 1) throw PlaceholderImageException()
+        val sample = BitmapFactory.Options().apply {
+            inSampleSize = Integer.highestOneBit(maxOf(bounds.outWidth, bounds.outHeight) / 256).coerceAtLeast(1)
+        }
+        val preview = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sample) ?: throw PlaceholderImageException()
+        preview.recycle()
         cacheBody(imageUrl, bytes.toResponseBody())
     }
 

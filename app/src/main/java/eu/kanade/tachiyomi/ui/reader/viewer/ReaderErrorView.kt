@@ -42,7 +42,9 @@ class ReaderErrorView @JvmOverloads constructor(context: Context, attrs: Attribu
             url?.startsWith("https://batcave.biz/reader/") == true
         if (binding.actionOpenInBrowser.isVisible && url != null) {
             binding.actionOpenInBrowser.setOnClickListener {
-                context.openInBrowser(url, forceBrowser = true, fullBrowser = true)
+                if (!context.openInBrowser(url, forceBrowser = true, fullBrowser = false)) {
+                    context.openInBrowser(url, forceBrowser = true, fullBrowser = true)
+                }
             }
         }
         if (url?.startsWith("http", true) == true) {

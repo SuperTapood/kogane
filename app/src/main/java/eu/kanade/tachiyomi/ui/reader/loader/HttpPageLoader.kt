@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
+import co.touchlab.kermit.Logger
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.cache.PlaceholderImageException
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -28,12 +29,13 @@ import uy.kohesive.injekt.api.get
 /**
  * Loader used to load chapters from an online source.
  */
-class HttpPageLoader(
+class HttpPageLoader internal constructor(
     private val chapter: ReaderChapter,
     private val source: HttpSource,
     private val chapterCache: ChapterCache = Injekt.get(),
     private val preferences: PreferencesHelper = Injekt.get(),
     private val website: ReaderWebsite? = null,
+    private val fallback: IssueFallback? = null,
 ) : PageLoader() {
 
     override val isLocal: Boolean = false
@@ -56,7 +58,7 @@ class HttpPageLoader(
             }
                 .filter { it.page.status is Page.State.Queue }
                 .collect {
-                    _loadPage(it.page, it.forceDownload)
+                    _loadPage(it.page, it.forceDownload, allowSearch = it.priority > 0)
                 }
         }
     }
@@ -109,7 +111,7 @@ class HttpPageLoader(
      * Loads a page through the queue. Handles re-enqueueing pages if they were evicted from the cache.
      */
     override suspend fun loadPage(page: ReaderPage) = withIOContext {
-        val imageUrl = page.imageUrl
+        val imageUrl = page.cacheKey ?: page.imageUrl
 
         // Check if the image has been deleted
         if (page.status is Page.State.Ready && imageUrl != null && !chapterCache.isImageInCache(imageUrl)) {
@@ -205,51 +207,73 @@ class HttpPageLoader(
         }
     }
 
-    /**
-     * Loads the page, retrieving the image URL and downloading the image if necessary.
-     * Downloaded images are stored in the chapter cache.
-     *
-     * @param page the page whose source image has to be downloaded.
-     */
-    private suspend fun _loadPage(page: ReaderPage, forceDownload: Boolean) {
+    private fun Exception.canRecover(): Boolean =
+        this is PlaceholderImageException || (this is HttpException && (code == 403 || code == 404 || code == 410))
+
+    private suspend fun loadPrimary(page: ReaderPage, forceDownload: Boolean): String {
+        if (forceDownload) {
+            page.status = Page.State.LoadPage
+            refreshImageUrl(page)
+        }
+        if (page.imageUrl.isNullOrEmpty()) {
+            page.status = Page.State.LoadPage
+            page.imageUrl = source.getImageUrl(page)
+        }
+        var imageUrl = page.imageUrl!!
+
+        if (forceDownload || !chapterCache.isImageInCache(imageUrl)) {
+            page.status = Page.State.DownloadImage
+            try {
+                chapterCache.putImageToCache(imageUrl, source.getImage(page))
+            } catch (e: Exception) {
+                val reader = website ?: throw e
+                if (!e.canRecover()) throw e
+                val replacement = reader.imageUrl(page.number) ?: throw e
+                if (forceDownload || !chapterCache.isImageInCache(replacement)) {
+                    val bytes = reader.imageData(replacement)
+                    when {
+                        bytes != null -> try {
+                            chapterCache.putWebsiteImageToCache(replacement, bytes)
+                        } catch (e: PlaceholderImageException) {
+                            Logger.w { "BatCaveReader website also returned a placeholder (${bytes.size} bytes)" }
+                            throw e
+                        }
+                        replacement != imageUrl -> {
+                            val request = Page(page.index, page.url, replacement)
+                            chapterCache.putImageToCache(replacement, source.getImage(request))
+                        }
+                        else -> throw e
+                    }
+                }
+                page.imageUrl = replacement
+                imageUrl = replacement
+            }
+        }
+        return imageUrl
+    }
+
+    private suspend fun _loadPage(page: ReaderPage, forceDownload: Boolean, allowSearch: Boolean) {
         page.imageFailure = null
         try {
-            if (forceDownload) {
-                page.status = Page.State.LoadPage
-                refreshImageUrl(page)
-            }
-            if (page.imageUrl.isNullOrEmpty()) {
-                page.status = Page.State.LoadPage
-                page.imageUrl = source.getImageUrl(page)
-            }
-            var imageUrl = page.imageUrl!!
-
-            if (forceDownload || !chapterCache.isImageInCache(imageUrl)) {
+            val count = chapter.pages?.size ?: 0
+            val selected = fallback?.hasSelection == true
+            suspend fun alternate(): String? {
+                if (fallback == null || count == 0) return null
                 page.status = Page.State.DownloadImage
+                return fallback.load(page.index, count, chapterCache, forceDownload, allowSearch)
+            }
+
+            val imageUrl = if (selected) {
+                alternate() ?: loadPrimary(page, forceDownload)
+            } else {
                 try {
-                    chapterCache.putImageToCache(imageUrl, source.getImage(page))
+                    loadPrimary(page, forceDownload)
                 } catch (e: Exception) {
-                    val reader = website ?: throw e
-                    if (e !is PlaceholderImageException &&
-                        !(e is HttpException && (e.code == 403 || e.code == 404 || e.code == 410))
-                    ) throw e
-                    val replacement = reader.imageUrl(page.number) ?: throw e
-                    if (forceDownload || !chapterCache.isImageInCache(replacement)) {
-                        val bytes = reader.imageData(replacement)
-                        when {
-                            bytes != null -> chapterCache.putWebsiteImageToCache(replacement, bytes)
-                            replacement != imageUrl -> {
-                                val request = Page(page.index, page.url, replacement)
-                                chapterCache.putImageToCache(replacement, source.getImage(request))
-                            }
-                            else -> throw e
-                        }
-                    }
-                    page.imageUrl = replacement
-                    imageUrl = replacement
+                    if (!e.canRecover()) throw e
+                    alternate() ?: throw e
                 }
             }
-
+            page.cacheKey = imageUrl
             page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }
             page.status = Page.State.Ready
         } catch (e: Throwable) {

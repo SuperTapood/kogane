@@ -20,7 +20,8 @@ internal fun BufferedSource.webPFileSize(): Long? {
 // BatCave sometimes returns a complete, decodable gray stripe pattern instead of a page.
 // Narrow the check to the observed host, size and dimensions before decoding anything.
 internal fun BufferedSource.isStripedPlaceholder(imageUrl: String, size: Long?): Boolean {
-    if (size == null || size !in 32L..98304L || !imageUrl.startsWith("https://img.batcave.biz/")) return false
+    if (size == null || size !in 32L..98304L) return false
+    if (!imageUrl.startsWith("https://img.batcave.biz/") && !imageUrl.startsWith("alternate:")) return false
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     peek().use { BitmapFactory.decodeStream(it.inputStream(), null, bounds) }
     if (bounds.outWidth != 1000 || bounds.outHeight != 1500) return false

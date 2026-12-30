@@ -18,6 +18,7 @@ open class ReaderPage(
 
     enum class ImageFailure { Placeholder, Unavailable, RateLimited }
 
+    internal var cacheKey: String? = null
     var imageFailure: ImageFailure? = null
 
     /** Value to check if a page is can be doubled up, but can't because the next page is too wide */

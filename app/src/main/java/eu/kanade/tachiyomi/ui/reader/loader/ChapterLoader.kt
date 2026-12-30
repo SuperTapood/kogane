@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
+import android.widget.Toast
 import co.touchlab.kermit.Logger
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
@@ -10,7 +11,9 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.util.system.withIOContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import yokai.core.archive.util.archiveReader
 import yokai.core.archive.util.epubReader
 import yokai.i18n.MR
@@ -84,11 +87,18 @@ class ChapterLoader(
         val isDownloaded = downloadManager.isChapterDownloaded(dbChapter, manga, skipCache = true)
         return when {
             isDownloaded -> DownloadPageLoader(chapter, manga, source, downloadManager, downloadProvider)
-            source is HttpSource -> HttpPageLoader(
-                chapter,
-                source,
-                website = BatCaveReader.create(context, source.baseUrl, dbChapter.url),
-            )
+            source is HttpSource -> {
+                val website = BatCaveReader.create(context, source.baseUrl, dbChapter.url)
+                val fallback = website?.let {
+                    IssueFallback.create(manga, source, dbChapter.name) { name ->
+                        withContext(Dispatchers.Main.immediate) {
+                            val text = context.getString(MR.strings.reader_alternate_issue, name)
+                            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                HttpPageLoader(chapter, source, website = website, fallback = fallback)
+            }
             source is LocalSource -> source.getFormat(chapter.chapter).let { format ->
                 when (format) {
                     is LocalSource.Format.Directory -> DirectoryPageLoader(format.file)

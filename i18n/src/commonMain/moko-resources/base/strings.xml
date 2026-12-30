@@ -404,6 +404,7 @@
     <string name="page_">Page %1$d</string>
     <string name="pages_">Pages %1$s</string>
     <string name="next_chapter_not_found">Next chapter not found</string>
+    <string name="reader_alternate_issue">Reading this issue from %1$s</string>
     <string name="reader_placeholder">BatCave sent a gray placeholder instead of page %1$d.</string>
     <string name="reader_unavailable">BatCave could not serve page %1$d.</string>
     <string name="reader_rate_limited">BatCave has asked you to wait. Try again later.</string>
