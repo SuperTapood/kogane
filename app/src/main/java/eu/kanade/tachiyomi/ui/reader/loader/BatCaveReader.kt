@@ -6,7 +6,6 @@ import android.os.Looper
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
@@ -61,7 +60,6 @@ internal class BatCaveReader private constructor(
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.loadsImagesAutomatically = false
-        settings.cacheMode = WebSettings.LOAD_NO_CACHE
         webViewClient = object : WebViewClient() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (browser === view) destroyBrowser()
@@ -76,7 +74,7 @@ internal class BatCaveReader private constructor(
                 if (uri.scheme == "https" && (uri.host == "batcave.biz" || uri.host == "img.batcave.biz")) {
                     return null
                 }
-                return WebResourceResponse("text/plain", null, null)
+                return WebResourceResponse("text/plain", "UTF-8", byteArrayOf().inputStream())
             }
         }
     }
