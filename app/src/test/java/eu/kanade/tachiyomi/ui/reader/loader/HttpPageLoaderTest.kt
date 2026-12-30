@@ -158,6 +158,7 @@ class HttpPageLoaderTest {
             loader.retryPage(page)
             withTimeout(5000) { page.statusFlow.first { it is Page.State.Error } }
             assertEquals(original, page.imageUrl)
+            assertEquals(ReaderPage.ImageFailure.Placeholder, page.imageFailure)
             coVerify(exactly = 1) { website.imageUrl(any()) }
             verify(exactly = 2) { cache.putImageToCache(any(), any()) }
         } finally {
@@ -202,6 +203,7 @@ class HttpPageLoaderTest {
         try {
             loader.retryPage(page)
             withTimeout(5000) { page.statusFlow.first { it is Page.State.Error } }
+            assertEquals(ReaderPage.ImageFailure.RateLimited, page.imageFailure)
             coVerify(exactly = 0) { website.imageUrl(any()) }
         } finally {
             loader.recycle()

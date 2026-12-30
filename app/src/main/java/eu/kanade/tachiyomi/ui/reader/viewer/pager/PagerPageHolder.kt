@@ -437,12 +437,13 @@ class PagerPageHolder(
                 extraPage?.let { it.chapter.pageLoader?.retryPage(it) }
             }
         }
+        val failedPage = extraPage?.takeIf { it.status == Page.State.Error } ?: page
         val imageUrl = if (withOpenInWebView) {
-            page.imageUrl
+            failedPage.imageUrl
         } else {
-            viewer.activity.viewModel.getWebViewUrl(page)
+            viewer.activity.viewModel.getWebViewUrl(failedPage)
         }
-        return errorLayout!!.configureView(imageUrl)
+        return errorLayout!!.configureView(imageUrl, failedPage)
     }
 
     private suspend fun mergeOrSplitPages(imageSource: BufferedSource, imageSource2: BufferedSource?): BufferedSource {

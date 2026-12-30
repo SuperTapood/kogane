@@ -279,7 +279,7 @@ class WebtoonPageHolder(
         } else {
             viewer.activity.viewModel.getWebViewUrl(page)
         }
-        return errorLayout!!.configureView(imageUrl)
+        return errorLayout!!.configureView(imageUrl, page)
     }
 
     private fun removeErrorLayout() {

@@ -16,6 +16,10 @@ open class ReaderPage(
     /** Value to check if this page is used to as if it was too wide */
     var shiftedPage: Boolean = false
 
+    enum class ImageFailure { Placeholder, Unavailable, RateLimited }
+
+    var imageFailure: ImageFailure? = null
+
     /** Value to check if a page is can be doubled up, but can't because the next page is too wide */
     var isolatedPage: Boolean = false
     var firstHalf: Boolean? = null

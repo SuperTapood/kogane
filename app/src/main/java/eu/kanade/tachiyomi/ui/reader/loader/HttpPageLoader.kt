@@ -212,6 +212,7 @@ class HttpPageLoader(
      * @param page the page whose source image has to be downloaded.
      */
     private suspend fun _loadPage(page: ReaderPage, forceDownload: Boolean) {
+        page.imageFailure = null
         try {
             if (forceDownload) {
                 page.status = Page.State.LoadPage
@@ -252,6 +253,14 @@ class HttpPageLoader(
             page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }
             page.status = Page.State.Ready
         } catch (e: Throwable) {
+            if (website != null) {
+                page.imageFailure = when {
+                    e is PlaceholderImageException -> ReaderPage.ImageFailure.Placeholder
+                    e is HttpException && e.code == 429 -> ReaderPage.ImageFailure.RateLimited
+                    e is HttpException -> ReaderPage.ImageFailure.Unavailable
+                    else -> null
+                }
+            }
             page.status = Page.State.Error
             if (e is CancellationException) {
                 throw e
