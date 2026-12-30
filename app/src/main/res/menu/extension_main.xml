@@ -9,14 +9,20 @@
         app:showAsAction="collapseActionView|ifRoom" />
 
     <item
+        android:id="@+id/action_check_extension_updates"
+        android:icon="@drawable/ic_refresh_24dp"
+        android:title="@string/check_for_extension_updates"
+        app:showAsAction="always" />
+
+    <item
         android:id="@+id/action_extension_repos_settings"
         android:icon="@drawable/ic_tune_24dp"
-        android:title="@string/options"
+        android:title="@string/source_repos"
         app:showAsAction="ifRoom" />
 
     <item
         android:id="@+id/action_filter"
         android:title="@string/filter_languages"
         android:icon="@drawable/ic_language_24dp"
-        app:showAsAction="always"/>
+        app:showAsAction="ifRoom"/>
 </menu>

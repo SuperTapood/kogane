@@ -29,6 +29,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferenceValues
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.BrowseControllerBinding
+import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
@@ -45,6 +46,7 @@ import eu.kanade.tachiyomi.ui.source.unifiedsearch.UnifiedSearchController
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getBottomGestureInsets
 import eu.kanade.tachiyomi.util.system.getResourceColor
+import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.spToPx
@@ -58,7 +60,12 @@ import eu.kanade.tachiyomi.util.view.isControllerVisible
 import eu.kanade.tachiyomi.util.view.onAnimationsFinished
 import eu.kanade.tachiyomi.util.view.scrollViewWith
 import eu.kanade.tachiyomi.util.view.setAction
+import eu.kanade.tachiyomi.util.view.setMessage
+import eu.kanade.tachiyomi.util.view.setNegativeButton
+import eu.kanade.tachiyomi.util.view.setNeutralButton
 import eu.kanade.tachiyomi.util.view.setOnQueryTextChangeListener
+import eu.kanade.tachiyomi.util.view.setPositiveButton
+import eu.kanade.tachiyomi.util.view.setTitle
 import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.toolbarHeight
 import eu.kanade.tachiyomi.util.view.updateGradiantBGRadius
@@ -67,10 +74,13 @@ import eu.kanade.tachiyomi.widget.LinearLayoutManagerAccurateOffset
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 import uy.kohesive.injekt.injectLazy
 import yokai.domain.base.BasePreferences
 import yokai.domain.base.BasePreferences.ExtensionInstaller
+import yokai.domain.extension.repo.interactor.GetExtensionRepo
+import yokai.domain.extension.repo.keiyoushiRepo
 import yokai.i18n.MR
 import yokai.presentation.extension.repo.ExtensionRepoController
 import yokai.util.lang.getString
@@ -96,6 +106,8 @@ class BrowseController :
      * Application preferences.
      */
     private val preferences: PreferencesHelper by injectLazy()
+    private val extensionManager: ExtensionManager by injectLazy()
+    private val extensionRepos: GetExtensionRepo by injectLazy()
 
     /**
      * Adapter containing sources.
@@ -344,6 +356,38 @@ class BrowseController :
         }
     }
 
+    private fun checkExtensionUpdates(item: MenuItem) {
+        viewScope.launch {
+            item.isEnabled = false
+            try {
+                if (extensionRepos.getAll().isEmpty()) {
+                    val host = activity ?: return@launch
+                    host.materialAlertDialog()
+                        .setTitle(MR.strings.source_repos)
+                        .setMessage(MR.strings.extension_update_setup)
+                        .setPositiveButton(MR.strings.add_keiyoushi) { _, _ ->
+                            router.pushController(ExtensionRepoController(keiyoushiRepo.baseUrl).withFadeTransaction())
+                        }
+                        .setNeutralButton(MR.strings.action_add_repo) { _, _ ->
+                            router.pushController(ExtensionRepoController().withFadeTransaction())
+                        }
+                        .setNegativeButton(MR.strings.cancel, null)
+                        .show()
+                    return@launch
+                }
+                val message = when {
+                    !extensionManager.findAvailableExtensions() -> MR.strings.extension_update_failed
+                    extensionManager.installedExtensionsFlow.value.any { it.hasUpdate } ->
+                        MR.strings.extension_updates_pending
+                    else -> MR.strings.no_new_updates_available
+                }
+                view?.snack(message, Snackbar.LENGTH_LONG)
+            } finally {
+                item.isEnabled = true
+            }
+        }
+    }
+
     private fun setSheetToolbar() {
         binding.bottomSheet.sheetToolbar.setOnMenuItemClickListener { item ->
             val sorting = when (item.itemId) {
@@ -369,6 +413,7 @@ class BrowseController :
                 R.id.action_sources_settings -> {
                     router.pushController(SettingsBrowseController().withFadeTransaction())
                 }
+                R.id.action_check_extension_updates -> checkExtensionUpdates(item)
                 R.id.action_extension_repos_settings -> {
                     router.pushController(ExtensionRepoController().withFadeTransaction())
                 }

@@ -908,6 +908,9 @@
 
     <!-- Browse Settings -->
     <string name="pref_global_search">Global search</string>
+    <string name="extension_update_setup">Choose a repository to check for updates. Adding Keiyoushi will trust extensions signed by that repository.</string>
+    <string name="add_keiyoushi">Add Keiyoushi</string>
+    <string name="extension_update_failed">Could not check for updates. Check your connection and extension repositories.</string>
     <string name="check_for_extension_updates">Check for extension updates</string>
     <string name="auto_update_extensions">Auto-update extensions</string>
     <string name="notify_extension_updated">Notify extension has been updated</string>

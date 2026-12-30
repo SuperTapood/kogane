@@ -162,7 +162,7 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
                     updatesSorted.size,
                 ),
                 updatesSorted.size,
-                items.count { it.extension.pkgName in currentDownloads.keys } != updatesSorted.size,
+                updatesSorted.any { it.pkgName !in currentDownloads },
             )
             items += updatesSorted.map { extension ->
                 ExtensionItem(extension, header, currentDownloads[extension.pkgName])

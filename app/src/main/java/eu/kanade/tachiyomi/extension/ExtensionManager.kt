@@ -21,11 +21,13 @@ import eu.kanade.tachiyomi.util.system.withIOContext
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.parcelize.Parcelize
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -156,12 +158,14 @@ class ExtensionManager(
     /**
      * Finds the available extensions in the [api] and updates [availableExtensionsFlow].
      */
-    suspend fun findAvailableExtensions() {
+    suspend fun findAvailableExtensions(): Boolean {
         val extensions: List<Extension.Available> = try {
             api.findExtensions()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(e) { "Failed to find available extensions" }
-            return
+            return false
         }
 
         enableAdditionalSubLanguages(extensions)
@@ -170,6 +174,7 @@ class ExtensionManager(
         updatedInstalledExtensionsStatuses(extensions)
         setupAvailableSourcesMap()
         emitToInstaller("Finished/Available/${extensions.size}", (InstallStep.Done to null))
+        return extensions.isNotEmpty()
     }
 
     /**
@@ -217,41 +222,17 @@ class ExtensionManager(
      * @param availableExtensions The list of extensions given by the [api].
      */
     private fun updatedInstalledExtensionsStatuses(availableExtensions: List<Extension.Available>) {
-        if (availableExtensions.isEmpty()) {
-            preferences.extensionUpdatesCount().set(0)
-            return
-        }
-        val mutInstalledExtensions = installedExtensionsFlow.value.toMutableList()
-        var changed = false
-        var hasUpdateCount = 0
-        for ((index, installedExt) in mutInstalledExtensions.withIndex()) {
-            val pkgName = installedExt.pkgName
-            val availableExt = availableExtensions.find { it.pkgName == pkgName }
-
-            if (availableExt == null != installedExt.isObsolete) {
-                mutInstalledExtensions[index] = installedExt.copy(isObsolete = true)
-                changed = true
-            }
-            if (availableExt != null) {
-                val hasUpdate = installedExt.updateExists(availableExt)
-                if (installedExt.hasUpdate != hasUpdate) {
-                    mutInstalledExtensions[index] = installedExt.copy(
-                        hasUpdate = hasUpdate,
-                        repoUrl = availableExt.repoUrl,
-                        apkUrl = availableExt.apkUrl,
-                    )
-                    hasUpdateCount++
+        // Keep the first configured repository for each package, as the installer does.
+        val byPackage = availableExtensions.asReversed().associateBy { it.pkgName }
+        _installedExtensionsFlow.update { installed ->
+            installed.map {
+                val listing = byPackage[it.pkgName]
+                if (byPackage.isEmpty()) {
+                    it.copy(hasUpdate = false, repoUrl = null, apkUrl = null)
                 } else {
-                    mutInstalledExtensions[index] = installedExt.copy(
-                        repoUrl = availableExt.repoUrl,
-                        apkUrl = availableExt.apkUrl,
-                    )
+                    it.withListing(listing)
                 }
-                changed = true
             }
-        }
-        if (changed) {
-            _installedExtensionsFlow.value = mutInstalledExtensions
         }
         preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
     }
@@ -387,27 +368,8 @@ class ExtensionManager(
      * @param extension The extension to be registered.
      */
     private fun registerNewExtension(extension: Extension.Installed) {
-        _installedExtensionsFlow.value += extension
-        emitToInstaller(
-            "Finished/${extension.pkgName}",
-            ExtensionIntallInfo(InstallStep.Installed, null),
-        )
-    }
-
-    /**
-     * Registers the given updated extension in this and the source managers previously removing
-     * the outdated ones.
-     *
-     * @param extension The extension to be registered.
-     */
-    private fun registerUpdatedExtension(extension: Extension.Installed) {
-        val mutInstalledExtensions = _installedExtensionsFlow.value.toMutableList()
-        val oldExtension = mutInstalledExtensions.find { it.pkgName == extension.pkgName }
-        if (oldExtension != null) {
-            mutInstalledExtensions -= oldExtension
-        }
-        mutInstalledExtensions += extension
-        _installedExtensionsFlow.value = mutInstalledExtensions
+        _untrustedExtensionsFlow.update { list -> list.filterNot { it.pkgName == extension.pkgName } }
+        _installedExtensionsFlow.update { list -> list.filterNot { it.pkgName == extension.pkgName } + extension }
         emitToInstaller(
             "Finished/${extension.pkgName}",
             ExtensionIntallInfo(InstallStep.Installed, null),
@@ -446,20 +408,18 @@ class ExtensionManager(
         }
 
         override fun onExtensionUpdated(extension: Extension.Installed) {
-            registerUpdatedExtension(extension.withUpdateCheck())
+            registerNewExtension(extension.withUpdateCheck())
             preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
         }
 
         override fun onExtensionUntrusted(extension: Extension.Untrusted) {
-            val installedExtension = installedExtensionsFlow.value
-                .find { it.pkgName == extension.pkgName }
-
-            if (installedExtension != null) {
-                _installedExtensionsFlow.value -= installedExtension
-                preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
-            } else {
-                _untrustedExtensionsFlow.value += extension
+            // Manual trust is version-specific. Keep the new version visible for review.
+            _installedExtensionsFlow.update { list -> list.filterNot { it.pkgName == extension.pkgName } }
+            _untrustedExtensionsFlow.update { list ->
+                list.filterNot { it.pkgName == extension.pkgName } + extension
             }
+            preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
+            emitToInstaller("Finished/${extension.pkgName}", InstallStep.Done to null)
         }
 
         override fun onPackageUninstalled(pkgName: String) {
@@ -472,14 +432,8 @@ class ExtensionManager(
      * Extension method to set the update field of an installed extension.
      */
     private fun Extension.Installed.withUpdateCheck(): Extension.Installed {
-        return if (updateExists()) copy(hasUpdate = true) else this
-    }
-
-    private fun Extension.Installed.updateExists(availableExtension: Extension.Available? = null): Boolean {
-        val availableExt = availableExtension ?: availableExtensionsFlow.value.find { it.pkgName == pkgName }
-            ?: return false
-
-        return (availableExt.versionCode > versionCode || availableExt.libVersion > libVersion)
+        val available = availableExtensionsFlow.value.firstOrNull { it.pkgName == pkgName } ?: return this
+        return withListing(available)
     }
 
     @kotlinx.serialization.Serializable
@@ -516,3 +470,10 @@ class ExtensionManager(
         }
     }
 }
+
+internal fun Extension.Installed.withListing(available: Extension.Available?) = copy(
+    isObsolete = available == null,
+    hasUpdate = available != null && (available.versionCode > versionCode || available.libVersion > libVersion),
+    repoUrl = available?.repoUrl,
+    apkUrl = available?.apkUrl,
+)
