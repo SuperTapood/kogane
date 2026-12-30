@@ -40,6 +40,7 @@ import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.nameBasedOnEnabledLanguages
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
+import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.lang.toNormalized
 import eu.kanade.tachiyomi.util.system.getResourceColor
@@ -137,6 +138,8 @@ class MangaHeaderHolder(
             }
 
             webviewButton.setOnClickListener { adapter.delegate.openInWebView() }
+            mangaSource.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_arrow_drop_down_24dp, 0)
+            mangaSource.setOnClickListener { adapter.delegate.showReadingSources() }
             shareButton.setOnClickListener { adapter.delegate.prepareToShareManga() }
             favoriteButton.setOnClickListener {
                 adapter.delegate.favoriteManga(false)
@@ -395,24 +398,19 @@ class MangaHeaderHolder(
             showReadingButton = isVisible
             isEnabled = (nextChapter != null)
             text = if (nextChapter != null) {
-                val number = adapter.decimalFormat.format(nextChapter.chapter_number.toDouble())
-                if (nextChapter.chapter_number > 0) {
-                    context.getString(
-                        if (nextChapter.last_page_read > 0) {
-                            MR.strings.continue_reading_chapter_
-                        } else {
-                            MR.strings.start_reading_chapter_
-                        },
-                        number,
+                val resume = nextChapter.last_page_read > 0
+                val action = if (resume) MR.strings.continue_reading else MR.strings.start_reading
+                when {
+                    // A special can shift every source number away from the printed issue number.
+                    manga.seriesType() == Manga.TYPE_COMIC && nextChapter.name.isNotBlank() -> {
+                        val title = nextChapter.preferredChapterName(context, manga, adapter.preferences)
+                        "${context.getString(action)} · $title"
+                    }
+                    nextChapter.chapter_number > 0 -> context.getString(
+                        if (resume) MR.strings.continue_reading_chapter_ else MR.strings.start_reading_chapter_,
+                        adapter.decimalFormat.format(nextChapter.chapter_number.toDouble()),
                     )
-                } else {
-                    context.getString(
-                        if (nextChapter.last_page_read > 0) {
-                            MR.strings.continue_reading
-                        } else {
-                            MR.strings.start_reading
-                        },
-                    )
+                    else -> context.getString(action)
                 }
             } else {
                 context.getString(MR.strings.all_chapters_read)
@@ -453,6 +451,7 @@ class MangaHeaderHolder(
                     }
                 }
             }
+            contentDescription = context.getString(MR.strings.reading_source_description, text.toString())
         }
 
         binding.filtersText.text = presenter.currentFilters()

@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.util.BackupUtil
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import yokai.i18n.MR
 import yokai.util.lang.getString
 
 class BackupFileValidator(
@@ -27,10 +28,9 @@ class BackupFileValidator(
             throw IllegalStateException(e)
         }
 
-        val sources = backup.backupSources.associate { it.sourceId to it.name }
-        val missingSources = sources
+        val missingSources = backup.sourceNamesById()
             .filter { sourceManager.get(it.key) == null }
-            .map { sourceManager.getOrStub(it.key).name }
+            .map { (id, name) -> name.ifBlank { sourceManager.getOrStub(id).name } }
             .sorted()
 
         val trackers = backup.backupManga
@@ -46,5 +46,18 @@ class BackupFileValidator(
         return Results(missingSources, missingTrackers)
     }
 
-    data class Results(val missingSources: List<String>, val missingTrackers: List<String>)
+    data class Results(val missingSources: List<String>, val missingTrackers: List<String>) {
+        fun restoreMessage(context: Context): String = buildString {
+            append(context.getString(MR.strings.restore_content))
+            if (missingSources.isNotEmpty()) {
+                append("\n\n", context.getString(MR.strings.restore_install_sources_explanation))
+                append("\n\n", context.getString(MR.strings.restore_missing_sources))
+                missingSources.forEach { append("\n- ", it) }
+            }
+            if (missingTrackers.isNotEmpty()) {
+                append("\n\n", context.getString(MR.strings.restore_missing_trackers))
+                missingTrackers.forEach { append("\n- ", it) }
+            }
+        }
+    }
 }

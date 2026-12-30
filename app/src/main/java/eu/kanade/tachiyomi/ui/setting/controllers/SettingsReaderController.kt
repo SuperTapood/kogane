@@ -410,7 +410,7 @@ class SettingsReaderController : SettingsLegacyController() {
 
             switchPreference {
                 key = Keys.readWithLongTap
-                titleRes = MR.strings.show_on_long_press
+                titleRes = MR.strings.show_reader_controls_on_long_press
                 defaultValue = true
             }
             switchPreference {

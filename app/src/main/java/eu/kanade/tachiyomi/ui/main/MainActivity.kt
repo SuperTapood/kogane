@@ -99,7 +99,7 @@ import eu.kanade.tachiyomi.ui.setting.SettingsLegacyController
 import eu.kanade.tachiyomi.ui.setting.controllers.SettingsMainController
 import eu.kanade.tachiyomi.ui.source.BrowseController
 import eu.kanade.tachiyomi.ui.source.browse.BrowseSourceController
-import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
+import eu.kanade.tachiyomi.ui.source.unifiedsearch.UnifiedSearchController
 import eu.kanade.tachiyomi.util.manga.MangaCoverMetadata
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
 import eu.kanade.tachiyomi.util.showNotificationPermissionPrompt
@@ -435,7 +435,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     }
                 }
                 BasePreferences.LongTapBrowse.SEARCH ->
-                    router.pushController(GlobalSearchController().withFadeTransaction())
+                    router.pushController(UnifiedSearchController().withFadeTransaction())
             }
             true
         }

@@ -127,18 +127,7 @@ abstract class PagerViewer(val activity: ReaderActivity) : BaseViewer {
                 ViewerNavigation.NavigationRegion.LEFT -> moveLeft()
             }
         }
-        pager.longTapListener = f@{
-            if (activity.menuVisible || config.longTapEnabled) {
-                val item = adapter.joinedItems.getOrNull(pager.currentItem)
-                val firstPage = item?.first as? ReaderPage
-                val secondPage = item?.second as? ReaderPage
-                if (firstPage is ReaderPage) {
-                    activity.onPageLongTap(firstPage, secondPage)
-                    return@f true
-                }
-            }
-            false
-        }
+        pager.longTapListener = activity::showControlsOnLongPress
 
         config.imagePropertyChangedListener = {
             activity.isScrollingThroughPagesOrChapters = true
@@ -167,6 +156,12 @@ abstract class PagerViewer(val activity: ReaderActivity) : BaseViewer {
      */
     override fun getView(): View {
         return pager
+    }
+
+    override fun getCurrentPages(): Pair<ReaderPage, ReaderPage?>? {
+        val item = adapter.joinedItems.getOrNull(pager.currentItem) ?: return null
+        val page = item.first as? ReaderPage ?: return null
+        return page to (item.second as? ReaderPage)
     }
 
     override fun destroy() {
@@ -303,9 +298,7 @@ abstract class PagerViewer(val activity: ReaderActivity) : BaseViewer {
         setChaptersInternal(chapters)
         if (!hasMoved) {
             activity.isScrollingThroughPagesOrChapters = true
-            chapters.currChapter.pages?.let { pages ->
-                moveToPage(pages[chapters.currChapter.requestedPage], false)
-            }
+            chapters.currChapter.startPage?.let { moveToPage(it, false) }
             activity.isScrollingThroughPagesOrChapters = false
         }
         pager.addOnPageChangeListener(pagerListener)
@@ -354,8 +347,7 @@ abstract class PagerViewer(val activity: ReaderActivity) : BaseViewer {
         // Layout the pager once a chapter is being set
         if (pager.visibility == View.GONE) {
             Logger.d { "Pager first layout" }
-            val pages = chapters.currChapter.pages ?: return
-            moveToPage(pages[chapters.currChapter.requestedPage])
+            moveToPage(chapters.currChapter.startPage ?: return)
             pager.isVisible = true
         }
         activity.invalidateOptionsMenu()

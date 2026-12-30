@@ -10,6 +10,11 @@
         <item quantity="other">%1$s chapters</item>
     </plurals>
 
+    <plurals name="reading_source_count">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+
     <plurals name="category_plural">
         <item quantity="one">%d category</item>
         <item quantity="other">%d categories</item>

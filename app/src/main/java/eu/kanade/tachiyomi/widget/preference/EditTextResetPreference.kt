@@ -6,7 +6,6 @@ import android.content.DialogInterface
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -53,6 +52,7 @@ class EditTextResetPreference @JvmOverloads constructor(
             val attrs = intArrayOf(AR.attr.dialogLayout)
             val a = context.obtainStyledAttributes(R.style.Preference_DialogPreference_EditTextPreference_Material, attrs)
             val resourceId = a.getResourceId(0, 0)
+            a.recycle()
             val view = LayoutInflater.from(context).inflate(resourceId, null)
             val textView = view.findViewById<EditText>(AR.id.edit)
             val message = view.findViewById<TextView>(AR.id.message)
@@ -62,9 +62,6 @@ class EditTextResetPreference @JvmOverloads constructor(
                 preferenceDataStore?.getString(key, defValue)
                     ?: sharedPreferences?.getString(key, defValue),
             )
-            val inputMethodManager: InputMethodManager =
-                context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            inputMethodManager.showSoftInput(textView, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
             // Place cursor at the end
             textView.setSelection(textView.text.length)
             this.setView(view)

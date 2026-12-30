@@ -29,7 +29,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  kogane:
+    if: github.repository == 'SuperTapood/kogane'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run unit tests
+        run: ./gradlew :domain:testDebugUnitTest :app:testStandardDebugUnitTest
+      - name: Build Kogane
+        run: ./gradlew :app:assembleKoganeRelease
+
   build:
+    if: github.repository == 'null2264/yokai'
     name: Build app
     runs-on: ubuntu-latest
 

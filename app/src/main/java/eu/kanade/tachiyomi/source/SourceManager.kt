@@ -26,11 +26,14 @@ import yokai.util.lang.getString
 class SourceManager(
     private val context: Context,
     private val extensionManager: ExtensionManager,
+    bundledSources: List<CatalogueSource> = emptyList(),
 ) {
 
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 
-    private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap<Long, Source>())
+    private val builtInSources: Map<Long, Source> =
+        (listOf(LocalSource(context)) + bundledSources).associateBy { it.id }
+    private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap(builtInSources))
 
     private val stubSourcesMap = ConcurrentHashMap<Long, StubSource>()
 
@@ -44,7 +47,7 @@ class SourceManager(
         scope.launch {
             extensionManager.installedExtensionsFlow
                 .collectLatest { extensions ->
-                    val mutableMap = ConcurrentHashMap<Long, Source>(mapOf(LocalSource.ID to LocalSource(context)))
+                    val mutableMap = ConcurrentHashMap(builtInSources)
                     extensions.forEach { extension ->
                         extension.sources.forEach {
                             mutableMap[it.id] = it

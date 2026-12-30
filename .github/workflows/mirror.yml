@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   mirror:
+    if: github.repository == 'null2264/yokai'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

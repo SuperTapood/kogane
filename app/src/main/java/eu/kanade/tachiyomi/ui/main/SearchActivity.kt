@@ -21,18 +21,21 @@ import eu.kanade.tachiyomi.ui.setting.SettingsLegacyController
 import eu.kanade.tachiyomi.ui.setting.controllers.SettingsReaderController
 import eu.kanade.tachiyomi.ui.source.browse.BrowseSourceController
 import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
+import eu.kanade.tachiyomi.ui.source.unifiedsearch.UnifiedSearchController
 import eu.kanade.tachiyomi.util.chapter.ChapterSort
 import eu.kanade.tachiyomi.util.system.extensionIntentForText
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import kotlinx.coroutines.runBlocking
 import uy.kohesive.injekt.injectLazy
 import yokai.domain.chapter.interactor.GetChapter
+import yokai.domain.history.interactor.GetHistory
 import yokai.domain.manga.interactor.GetManga
 import yokai.presentation.core.Constants
 import yokai.presentation.core.util.IntentCommon
 
 class SearchActivity : MainActivity() {
     private val getChapter: GetChapter by injectLazy()
+    private val getHistory: GetHistory by injectLazy()
     private val getManga: GetManga by injectLazy()
 
     private var backToMain = false
@@ -135,7 +138,12 @@ class SearchActivity : MainActivity() {
                         finish()
                         return true
                     }
-                    router.replaceTopController(GlobalSearchController(query).withFadeTransaction())
+                    val search = if (SecureActivityDelegate.shouldBeLocked()) {
+                        GlobalSearchController(query)
+                    } else {
+                        UnifiedSearchController(query)
+                    }
+                    router.replaceTopController(search.withFadeTransaction())
                 } else {
                     finish()
                 }
@@ -156,8 +164,7 @@ class SearchActivity : MainActivity() {
                     val mangaId = extras.getLong(Constants.MANGA_EXTRA)
                     if (mangaId != 0L) {
                         runBlocking { getManga.awaitById(mangaId) }?.let { manga ->
-                            val chapters = runBlocking { getChapter.awaitAll(manga, true) }
-                            val nextUnreadChapter = ChapterSort(manga).getNextUnreadChapter(chapters, false)
+                            val nextUnreadChapter = runBlocking { ChapterSort(manga).getNextUnreadChapter(getChapter, getHistory) }
                             if (nextUnreadChapter != null) {
                                 val activity =
                                     ReaderActivity.newIntent(this, manga, nextUnreadChapter)

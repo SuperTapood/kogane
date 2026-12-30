@@ -42,18 +42,18 @@ class HttpPageLoader(
      */
     private val queue = PriorityBlockingQueue<PriorityPage>()
 
-    private val preloadSize = preferences.preloadSize().get()
+    private val preloadSize = preferences.preloadSize().get().coerceAtLeast(0)
 
     init {
         scope.launchIO {
             flow {
                 while (true) {
-                    emit(runInterruptible { queue.take() }.page)
+                    emit(runInterruptible { queue.take() })
                 }
             }
-                .filter { it.status is Page.State.Queue }
+                .filter { it.page.status is Page.State.Queue }
                 .collect {
-                    _loadPage(it)
+                    _loadPage(it.page, it.forceDownload)
                 }
         }
     }
@@ -88,13 +88,13 @@ class HttpPageLoader(
      */
     override suspend fun getPages(): List<ReaderPage> {
         val pages = try {
-            chapterCache.getPageListFromCache(chapter.chapter)
+            chapterCache.getPageListFromCache(chapter.chapter).takeIf { it.isNotEmpty() }
         } catch (e: Throwable) {
             if (e is CancellationException) {
                 throw e
             }
-            source.getPageList(chapter.chapter)
-        }
+            null
+        } ?: source.getPageList(chapter.chapter)
         return pages.mapIndexed { index, page ->
             // Don't trust sources and use our own indexing
             ReaderPage(index, page.url, page.imageUrl)
@@ -141,10 +141,10 @@ class HttpPageLoader(
     private fun preloadNextPages(currentPage: ReaderPage, amount: Int): List<PriorityPage> {
         val pageIndex = currentPage.index
         val pages = currentPage.chapter.pages ?: return emptyList()
-        if (pageIndex == pages.lastIndex) return emptyList()
+        if (pageIndex !in 0 until pages.lastIndex || amount == 0) return emptyList()
 
         return pages
-            .subList(pageIndex + 1, min(pageIndex + 1 + amount, pages.size))
+            .subList(pageIndex + 1, pageIndex + 1 + min(amount, pages.lastIndex - pageIndex))
             .mapNotNull {
                 if (it.status is Page.State.Queue) {
                     PriorityPage(it, 0).apply { queue.offer(this) }
@@ -158,10 +158,10 @@ class HttpPageLoader(
      * Retries a page. This method is only called from user interaction on the viewer.
      */
     override fun retryPage(page: ReaderPage) {
-        if (page.status is Page.State.Error) {
-            page.status = Page.State.Queue
-        }
-        queue.offer(PriorityPage(page, 2))
+        // A failed decode leaves the downloaded page marked Ready. Don't reuse those bytes.
+        if (page.status !is Page.State.Error && page.status !is Page.State.Ready) return
+        page.status = Page.State.Queue
+        queue.offer(PriorityPage(page, 2, forceDownload = true))
     }
 
     /**
@@ -170,6 +170,7 @@ class HttpPageLoader(
     private class PriorityPage(
         val page: ReaderPage,
         val priority: Int,
+        val forceDownload: Boolean = false,
     ) : Comparable<PriorityPage> {
         companion object {
             private val idGenerator = AtomicInteger()
@@ -183,24 +184,44 @@ class HttpPageLoader(
         }
     }
 
+    // Some sources rotate the direct image links. A retry of the old link can return
+    // a valid placeholder image even though the reader on the website has a new URL.
+    private suspend fun refreshImageUrl(page: ReaderPage) {
+        val pages = chapter.pages ?: return
+        try {
+            val fresh = source.getPageList(chapter.chapter)
+            if (fresh.size != pages.size) return
+            val match = fresh.getOrNull(page.index) ?: return
+            if (page.url.isNotBlank() && match.url != page.url) return
+            page.imageUrl = match.imageUrl?.takeIf { it.isNotBlank() } ?: source.getImageUrl(match)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The page list may be offline while the previous direct link still works.
+        }
+    }
+
     /**
      * Loads the page, retrieving the image URL and downloading the image if necessary.
      * Downloaded images are stored in the chapter cache.
      *
      * @param page the page whose source image has to be downloaded.
      */
-    private suspend fun _loadPage(page: ReaderPage) {
+    private suspend fun _loadPage(page: ReaderPage, forceDownload: Boolean) {
         try {
+            if (forceDownload) {
+                page.status = Page.State.LoadPage
+                refreshImageUrl(page)
+            }
             if (page.imageUrl.isNullOrEmpty()) {
                 page.status = Page.State.LoadPage
                 page.imageUrl = source.getImageUrl(page)
             }
             val imageUrl = page.imageUrl!!
 
-            if (!chapterCache.isImageInCache(imageUrl)) {
+            if (forceDownload || !chapterCache.isImageInCache(imageUrl)) {
                 page.status = Page.State.DownloadImage
-                val imageResponse = source.getImage(page)
-                chapterCache.putImageToCache(imageUrl, imageResponse)
+                chapterCache.putImageToCache(imageUrl, source.getImage(page))
             }
 
             page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }

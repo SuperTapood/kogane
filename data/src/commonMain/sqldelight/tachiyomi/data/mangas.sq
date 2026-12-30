@@ -88,17 +88,42 @@ WHERE _id = :mangaId;
 selectLastInsertedRowId:
 SELECT last_insert_rowid();
 
+promoteReadingSource:
+UPDATE mangas SET
+    favorite = 1,
+    date_added = :dateAdded,
+    viewer = :viewer,
+    chapter_flags = :chapterFlags,
+    hide_title = :hideTitle
+WHERE _id = :mangaId;
+
+demoteReadingSource:
+UPDATE mangas SET favorite = 0 WHERE _id = :mangaId;
+
 deleteNotInLibraryBySourceIds:
 DELETE FROM mangas
-WHERE favorite = 0 AND source IN :sourceIds;
+WHERE favorite = 0 AND source IN :sourceIds AND NOT EXISTS (
+    SELECT 1 FROM manga_reading_sources
+    JOIN mangas AS library ON library._id = manga_reading_sources.library_manga_id
+    WHERE manga_reading_sources.manga_id = mangas._id AND library.favorite = 1
+);
 
 deleteNotInLibraryAndNotReadBySourceIds:
 DELETE FROM mangas
 WHERE favorite = 0 AND source IN :sourceIds AND _id NOT IN (
     SELECT chapters.manga_id FROM chapters WHERE read = 1 OR last_page_read != 0
+) AND NOT EXISTS (
+    SELECT 1 FROM manga_reading_sources
+    JOIN mangas AS library ON library._id = manga_reading_sources.library_manga_id
+    WHERE manga_reading_sources.manga_id = mangas._id AND library.favorite = 1
 );
 
 getSourceIdsOfNotInLibrary:
 SELECT source, count(*) AS count
 FROM mangas WHERE favorite = 0
+AND NOT EXISTS (
+    SELECT 1 FROM manga_reading_sources
+    JOIN mangas AS library ON library._id = manga_reading_sources.library_manga_id
+    WHERE manga_reading_sources.manga_id = mangas._id AND library.favorite = 1
+)
 GROUP BY source;

@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
 import android.content.Context
-import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.widget.FrameLayout
+import eu.kanade.tachiyomi.ui.reader.viewer.GestureDetectorWithLongTap
 
 /**
  * Frame layout which contains a [WebtoonRecyclerView]. It's needed to handle touch events,
@@ -23,7 +23,9 @@ class WebtoonFrame(context: Context) : FrameLayout(context) {
     /**
      * Fling detector.
      */
-    private val flingDetector = GestureDetector(context, FlingListener())
+    private val flingDetector = GestureDetectorWithLongTap(context, FlingListener())
+
+    var longTapListener: (() -> Unit)? = null
 
     var enableZoomOut = false
         set(value) {
@@ -48,9 +50,15 @@ class WebtoonFrame(context: Context) : FrameLayout(context) {
      * Dispatches a touch event to the detectors.
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (flingDetector.consumeLongTap(ev)) return true
         scaleDetector.onTouchEvent(ev)
         flingDetector.onTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onDetachedFromWindow() {
+        flingDetector.cancelPendingLongTap()
+        super.onDetachedFromWindow()
     }
 
     /**
@@ -75,7 +83,14 @@ class WebtoonFrame(context: Context) : FrameLayout(context) {
     /**
      * Fling listener used to delegate events to the recycler view.
      */
-    inner class FlingListener : GestureDetector.SimpleOnGestureListener() {
+    private inner class FlingListener : GestureDetectorWithLongTap.Listener() {
+        override fun onLongTapConfirmed(cancelEvent: MotionEvent) {
+            scaleDetector.onTouchEvent(cancelEvent)
+            super@WebtoonFrame.dispatchTouchEvent(cancelEvent)
+            recycler?.stopScroll()
+            longTapListener?.invoke()
+        }
+
         override fun onDown(e: MotionEvent): Boolean {
             return true
         }

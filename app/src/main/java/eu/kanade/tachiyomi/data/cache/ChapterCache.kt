@@ -8,7 +8,8 @@ import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.util.storage.DiskUtil
-import eu.kanade.tachiyomi.util.storage.saveTo
+import eu.kanade.tachiyomi.util.storage.isStripedPlaceholder
+import eu.kanade.tachiyomi.util.storage.webPFileSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.Response
 import okio.buffer
 import okio.sink
+import okio.source
 import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
@@ -59,7 +61,12 @@ class ChapterCache(private val context: Context) {
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 
     /** Cache class used for cache management.  */
-    private var diskCache = setupDiskCache(preferences.preloadSize().get())
+    private val diskCache = DiskLruCache.open(
+        File(context.cacheDir, PARAMETER_CACHE_DIRECTORY),
+        PARAMETER_APP_VERSION,
+        PARAMETER_VALUE_COUNT,
+        maxCacheSize(preferences.preloadSize().get()),
+    )
 
     /**
      * Returns directory of cache.
@@ -83,23 +90,14 @@ class ChapterCache(private val context: Context) {
         preferences.preloadSize().changes()
             .drop(1)
             .onEach {
-                // Save old cache for destruction later
-                val oldCache = diskCache
-                diskCache = setupDiskCache(it)
-                oldCache.close()
+                // Keep one journal and preserve in-flight readers and editors.
+                diskCache.maxSize = maxCacheSize(it)
             }
             .launchIn(scope)
     }
 
-    private fun setupDiskCache(cacheSize: Int): DiskLruCache {
-        return DiskLruCache.open(
-            File(context.cacheDir, PARAMETER_CACHE_DIRECTORY),
-            PARAMETER_APP_VERSION,
-            PARAMETER_VALUE_COUNT,
-            // 4 pages = 115MB, 6 = ~150MB, 10 = ~200MB, 20 = ~300MB
-            (PARAMETER_CACHE_SIZE * cacheSize.toFloat().pow(0.6f)).roundToLong(),
-        )
-    }
+    private fun maxCacheSize(preload: Int): Long =
+        (PARAMETER_CACHE_SIZE * preload.coerceAtLeast(1).toFloat().pow(0.6f)).roundToLong()
 
     /**
      * Remove file from cache.
@@ -183,7 +181,14 @@ class ChapterCache(private val context: Context) {
      */
     fun isImageInCache(imageUrl: String): Boolean {
         return try {
-            diskCache.get(DiskUtil.hashKeyForDisk(imageUrl)).use { it != null }
+            val file = getImageFile(imageUrl)
+            diskCache.get(file.nameWithoutExtension)?.use { snapshot ->
+                val size = file.length()
+                if (size < 12 || size != snapshot.getLength(0)) return false
+                val source = snapshot.getInputStream(0).source().buffer()
+                val expected = source.webPFileSize()
+                (expected == null || size >= expected) && !source.isStripedPlaceholder(imageUrl, expected)
+            } ?: false
         } catch (e: IOException) {
             false
         }
@@ -219,7 +224,15 @@ class ChapterCache(private val context: Context) {
             editor = diskCache.edit(key) ?: throw IOException("Unable to edit key")
 
             // Get OutputStream and write image with Okio.
-            response.body.source().saveTo(editor.newOutputStream(0))
+            val source = response.body.source()
+            val expected = source.webPFileSize()
+            if (source.isStripedPlaceholder(imageUrl, expected)) {
+                throw IOException("Source returned a placeholder instead of a page")
+            }
+            val written = editor.newOutputStream(0).sink().buffer().use { it.writeAll(source) }
+            if (written < 12 || (expected != null && written < expected)) {
+                throw IOException("Incomplete page image")
+            }
 
             diskCache.flush()
             editor.commit()

@@ -14,6 +14,12 @@ interface MangaRepository {
     suspend fun getFavorites(): List<Manga>
     suspend fun getReadNotFavorites(): List<Manga>
     suspend fun getDuplicateFavorite(title: String, source: Long): Manga?
+    fun getFavoritesAsFlow(): Flow<List<Manga>>
+    fun getFavoriteSourceLinksAsFlow(): Flow<Map<ReadingSourceKey, Long>>
+    suspend fun getReadingSources(mangaId: Long): List<Manga>
+    suspend fun hasFavoriteReadingSourceOwner(mangaId: Long): Boolean
+    suspend fun linkReadingSources(primary: Manga, alternatives: List<Manga>): Manga
+    suspend fun switchReadingSource(mangaId: Long, selectedId: Long): Manga?
     fun getMangaListAsFlow(): Flow<List<Manga>>
     suspend fun getLibraryManga(): List<LibraryManga>
     fun getLibraryMangaAsFlow(): Flow<List<LibraryManga>>

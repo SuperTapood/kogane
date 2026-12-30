@@ -49,7 +49,7 @@ class BackupRestoreJob(val context: Context, workerParams: WorkerParameters) : C
 
         return withIOContext {
             try {
-                restorer.restore(uri)
+                restorer.restore(uri, inputData.getBoolean(KEY_INSTALL_SOURCES, false))
                 Result.success()
             } catch (e: Exception) {
                 if (e is CancellationException) {
@@ -67,11 +67,12 @@ class BackupRestoreJob(val context: Context, workerParams: WorkerParameters) : C
 
     companion object {
         private const val TAG = "BackupRestorer"
+        private const val KEY_INSTALL_SOURCES = "install_sources"
 
-        fun start(context: Context, uri: Uri) {
+        fun start(context: Context, uri: Uri, installSources: Boolean) {
             val request = OneTimeWorkRequestBuilder<BackupRestoreJob>()
                 .addTag(TAG)
-                .setInputData(workDataOf(BackupConst.EXTRA_URI to uri.toString()))
+                .setInputData(workDataOf(BackupConst.EXTRA_URI to uri.toString(), KEY_INSTALL_SOURCES to installSources))
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             context.workManager.enqueueUniqueWork(TAG, ExistingWorkPolicy.REPLACE, request)

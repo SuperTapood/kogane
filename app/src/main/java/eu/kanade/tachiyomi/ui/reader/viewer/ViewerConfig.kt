@@ -23,7 +23,6 @@ abstract class ViewerConfig(
     var navigationModeChangedListener: (() -> Unit)? = null
     var navigationModeInvertedListener: (() -> Unit)? = null
 
-    var longTapEnabled = true
     var tappingInverted = ViewerNavigation.TappingInvertMode.NONE
     var doubleTapAnimDuration = 500
     var volumeKeysEnabled = false
@@ -40,9 +39,6 @@ abstract class ViewerConfig(
         protected set
 
     init {
-        preferences.readWithLongTap()
-            .register({ longTapEnabled = it })
-
         preferences.doubleTapAnimSpeed()
             .register({ doubleTapAnimDuration = it })
 

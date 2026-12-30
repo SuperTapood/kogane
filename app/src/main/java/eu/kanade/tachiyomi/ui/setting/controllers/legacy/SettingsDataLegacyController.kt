@@ -13,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceScreen
+import co.touchlab.kermit.Logger
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
@@ -344,36 +345,32 @@ class SettingsDataLegacyController : SettingsLegacyController() {
         try {
             val results = BackupFileValidator().validate(activity, uri)
 
-            var message = activity.getString(MR.strings.restore_content_full)
-            if (results.missingSources.isNotEmpty()) {
-                message += "\n\n${activity.getString(MR.strings.restore_missing_sources)}\n${
-                results.missingSources.joinToString(
-                    "\n",
-                ) { "- $it" }
-                }"
-            }
-            if (results.missingTrackers.isNotEmpty()) {
-                message += "\n\n${activity.getString(MR.strings.restore_missing_trackers)}\n${
-                results.missingTrackers.joinToString(
-                    "\n",
-                ) { "- $it" }
-                }"
+            val hasMissingSources = results.missingSources.isNotEmpty()
+            fun startRestore(installSources: Boolean) {
+                val context = applicationContext ?: return
+                activity.toast(MR.strings.restoring_backup)
+                BackupRestoreJob.start(context, uri, installSources)
             }
 
+            val restoreLabel = if (hasMissingSources) MR.strings.restore_and_install_sources else MR.strings.restore
             activity.materialAlertDialog()
                 .setTitle(MR.strings.restore_backup)
-                .setMessage(message)
-                .setPositiveButton(MR.strings.restore) { _, _ ->
-                    val context = applicationContext
-                    if (context != null) {
-                        activity.toast(MR.strings.restoring_backup)
-                        BackupRestoreJob.start(context, uri)
+                .setMessage(results.restoreMessage(activity))
+                .setPositiveButton(restoreLabel) { _, _ -> startRestore(hasMissingSources) }
+                .setNegativeButton(AR.string.cancel, null)
+                .apply {
+                    if (hasMissingSources) {
+                        setNeutralButton(activity.getString(MR.strings.restore_without_sources)) { _, _ ->
+                            startRestore(false)
+                        }
                     }
-                }.show()
+                }
+                .show()
         } catch (e: Exception) {
+            Logger.w(e) { "Could not read the selected backup" }
             activity.materialAlertDialog()
                 .setTitle(MR.strings.invalid_backup_file)
-                .setMessage(e.message)
+                .setMessage(activity.getString(MR.strings.invalid_backup_file_description))
                 .setPositiveButton(AR.string.cancel, null)
                 .show()
         }

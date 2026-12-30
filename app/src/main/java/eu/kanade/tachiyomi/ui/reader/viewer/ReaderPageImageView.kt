@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.viewer
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.PointF
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
@@ -35,9 +36,12 @@ import eu.kanade.tachiyomi.data.coil.cropBorders
 import eu.kanade.tachiyomi.data.coil.customDecoder
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonSubsamplingImageView
+import eu.kanade.tachiyomi.util.storage.webPFileSize
 import eu.kanade.tachiyomi.util.system.DeviceUtil
+import eu.kanade.tachiyomi.util.system.GLUtil
 import eu.kanade.tachiyomi.util.system.ImageUtil
 import eu.kanade.tachiyomi.util.system.animatorDurationScale
+import eu.kanade.tachiyomi.util.system.withDefContext
 import okio.BufferedSource
 import yokai.domain.ui.settings.ReaderPreferences.CutoutBehaviour
 
@@ -99,11 +103,27 @@ open class ReaderPageImageView @JvmOverloads constructor(
         }
     }
 
-    fun setImage(source: BufferedSource, isAnimated: Boolean, config: Config) {
+    suspend fun setImage(source: BufferedSource, isAnimated: Boolean, config: Config) {
         if (isAnimated) {
             prepareAnimatedImageView()
             setAnimatedImage(source, config)
         } else {
+            // Decode ordinary WebP pages as a single software bitmap. Large pages and
+            // border cropping still need the region decoder.
+            if (!config.cropBorders && source.webPFileSize() != null) {
+                val bitmap = withDefContext {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeStream(source.peek().inputStream(), null, bounds)
+                    if (bounds.outWidth !in 1..GLUtil.SAFE_TEXTURE_LIMIT ||
+                        bounds.outHeight !in 1..GLUtil.SAFE_TEXTURE_LIMIT
+                    ) return@withDefContext null
+                    BitmapFactory.decodeStream(source.peek().inputStream())
+                }
+                if (bitmap != null) {
+                    setImage(BitmapDrawable(resources, bitmap), config)
+                    return
+                }
+            }
             prepareNonAnimatedImageView()
             setNonAnimatedImage(source, config)
         }
@@ -221,6 +241,10 @@ open class ReaderPageImageView @JvmOverloads constructor(
                 }
 
                 override fun onImageLoadError(e: Exception) {
+                    this@ReaderPageImageView.onImageLoadError()
+                }
+
+                override fun onTileLoadError(e: Exception) {
                     this@ReaderPageImageView.onImageLoadError()
                 }
             },

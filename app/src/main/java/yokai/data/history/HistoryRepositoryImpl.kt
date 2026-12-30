@@ -25,7 +25,7 @@ class HistoryRepositoryImpl(private val handler: DatabaseHandler) : HistoryRepos
         }
 
     override suspend fun getByMangaId(mangaId: Long): History? =
-        handler.awaitOneOrNull { historyQueries.getByMangaId(mangaId, History::mapper) }
+        handler.awaitOneOrNull { historyQueries.getLatestByMangaId(mangaId, History::mapper) }
 
     override suspend fun getAllByMangaId(mangaId: Long): List<History> =
         handler.awaitList { historyQueries.getByMangaId(mangaId, History::mapper) }

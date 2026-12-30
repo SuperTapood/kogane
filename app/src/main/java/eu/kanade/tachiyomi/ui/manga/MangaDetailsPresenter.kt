@@ -241,6 +241,7 @@ class MangaDetailsPresenter(
 
         presenterScope.launch {
             isLoading = true
+            if (!fetchMangaNeeded && !fetchChaptersNeeded) getHistory()
             withUIContext {
                 controller.updateHeader()
             }
@@ -266,8 +267,8 @@ class MangaDetailsPresenter(
         presenterScope.launch {
             getChapters()
             if (andTracking) fetchTracks()
-            withUIContext { view?.updateChapters() }
             getHistory()
+            withUIContext { view?.updateChapters() }
         }
     }
 
@@ -384,7 +385,7 @@ class MangaDetailsPresenter(
      * Returns the next unread chapter or null if everything is read.
      */
     fun getNextUnreadChapter(): ChapterItem? {
-        return chapterSort.getNextUnreadChapter(chapters)
+        return chapterSort.getNextUnreadChapter(chapters, allHistory)
     }
 
     fun anyRead(): Boolean = allChapters.any { it.read }
@@ -527,7 +528,7 @@ class MangaDetailsPresenter(
         manga.prepareCoverUpdate(coverCache, networkManga, false)
         manga.copyFrom(networkManga)
         manga.initialized = true
-        updateManga.await(manga.toMangaUpdate())
+        updateManga.await(manga.toSourceDetailsUpdate())
 
         presenterScope.launchNonCancellableIO {
             val request =

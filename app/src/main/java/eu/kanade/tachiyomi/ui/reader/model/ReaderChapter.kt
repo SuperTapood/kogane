@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
 
 data class ReaderChapter(val chapter: Chapter) {
 
@@ -17,9 +18,14 @@ data class ReaderChapter(val chapter: Chapter) {
     val pages: List<ReaderPage>?
         get() = (state as? State.Loaded)?.pages
 
+    internal val loadMutex = Mutex()
     var pageLoader: PageLoader? = null
 
     var requestedPage: Int = 0
+
+    // A source may have removed pages since the last session or backup.
+    val startPage: ReaderPage?
+        get() = pages?.takeIf { it.isNotEmpty() }?.let { it[requestedPage.coerceIn(it.indices)] }
 
     private var references = 0
 

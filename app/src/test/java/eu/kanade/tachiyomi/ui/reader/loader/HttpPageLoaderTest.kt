@@ -1,0 +1,98 @@
+package eu.kanade.tachiyomi.ui.reader.loader
+
+import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.data.database.models.Chapter
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.util.storage.hasHorizontalNoise
+import eu.kanade.tachiyomi.util.storage.webPFileSize
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Response
+import okio.Buffer
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class HttpPageLoaderTest {
+    @Test
+    fun `RIFF size detects a truncated WebP without consuming the page`() {
+        val header = Buffer().writeUtf8("RIFF").writeIntLe(115954).writeUtf8("WEBPVP8 ")
+        val original = header.snapshot()
+        assertEquals(115962L, header.webPFileSize())
+        assertEquals(original, header.snapshot())
+        assertNull(Buffer().writeUtf8("RIFF0000WAVE").webPFileSize())
+        assertNull(Buffer().writeUtf8("RIFF").webPFileSize())
+        assertNull(Buffer().writeUtf8("not a WebP image").webPFileSize())
+    }
+
+    @Test
+    fun `retry after a decode failure replaces the cached image`() = runBlocking {
+        val url = "https://img.example.test/page.jpg"
+        val page = ReaderPage(14, imageUrl = url).apply { status = Page.State.Ready }
+        val response = mockk<Response>()
+        val source = mockk<HttpSource>()
+        val cache = mockk<ChapterCache>()
+        val preferences = mockk<PreferencesHelper>()
+        every { preferences.preloadSize().get() } returns 0
+        every { cache.isImageInCache(url) } returns true
+        every { cache.putImageToCache(url, response) } returns Unit
+        coEvery { source.getImage(page) } returns response
+        val loader = HttpPageLoader(ReaderChapter(Chapter.create()), source, cache, preferences)
+        try {
+            loader.retryPage(page)
+            withTimeout(5000) { page.statusFlow.first { it is Page.State.Ready } }
+            coVerify(exactly = 1) { source.getImage(page) }
+            verify(exactly = 1) { cache.putImageToCache(url, response) }
+        } finally {
+            loader.recycle()
+        }
+    }
+
+    @Test
+    fun `striped placeholder is distinct from solid or illustrated pages`() {
+        fun gray(value: Int) = (value and 255) * 0x010101
+        assertTrue(hasHorizontalNoise { _, y -> gray(y * 11) })
+        assertFalse(hasHorizontalNoise { _, _ -> gray(128) })
+        assertFalse(hasHorizontalNoise { x, y -> gray(x * 13 + y * 11) })
+        assertFalse(hasHorizontalNoise { _, y -> (y * 11) and 255 })
+    }
+
+    @Test
+    fun `manual refresh reacquires the direct URL for the same page`() = runBlocking {
+        val fresh = "https://img.example.test/new.jpg"
+        val page = ReaderPage(0, imageUrl = "https://img.example.test/old.jpg").apply { status = Page.State.Ready }
+        val chapter = ReaderChapter(Chapter.create().apply { url = "/chapter" }).apply {
+            state = ReaderChapter.State.Loaded(listOf(page))
+        }
+        val source = mockk<HttpSource>()
+        val cache = mockk<ChapterCache>()
+        val preferences = mockk<PreferencesHelper>()
+        val response = mockk<Response>()
+        every { preferences.preloadSize().get() } returns 0
+        coEvery { source.getPageList(chapter.chapter) } returns listOf(Page(1, imageUrl = fresh))
+        coEvery { source.getImage(page) } returns response
+        every { cache.putImageToCache(fresh, response) } returns Unit
+        val loader = HttpPageLoader(chapter, source, cache, preferences)
+        try {
+            loader.retryPage(page)
+            withTimeout(5000) { page.statusFlow.first { it is Page.State.Ready } }
+            assertEquals(fresh, page.imageUrl)
+            verify(exactly = 1) { cache.putImageToCache(fresh, response) }
+        } finally {
+            chapter.state = ReaderChapter.State.Wait
+            loader.recycle()
+        }
+    }
+}

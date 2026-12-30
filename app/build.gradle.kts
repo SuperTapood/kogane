@@ -19,6 +19,13 @@ plugins {
 if (gradle.startParameter.taskRequests.toString().contains("standard", true)) {
     apply<CrashlyticsPlugin>()
     apply<GoogleServicesPlugin>()
+    // A combined standard + Kogane build applies the plugins to every flavor.
+    // Only standard has a Firebase project and a google-services.json.
+    tasks.configureEach {
+        if (!name.contains("Standard") && (name.endsWith("GoogleServices") || name.contains("Crashlytics"))) {
+            enabled = false
+        }
+    }
 }
 
 fun runCommand(command: String): String {
@@ -85,6 +92,7 @@ android {
         getByName("debug") {
             applicationIdSuffix = ".debugYokai"
             versionNameSuffix = "-d${commitCount}"
+            buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
         }
         getByName("release") {
             applicationIdSuffix = ".yokai"
@@ -134,6 +142,9 @@ android {
             resourceConfigurations.add("en")
             dimension = "default"
         }
+        create("kogane") {
+            dimension = "default"
+        }
     }
 
     lint {
@@ -143,6 +154,17 @@ android {
     }
 
     namespace = "eu.kanade.tachiyomi"
+}
+
+androidComponents {
+    val kogane = selector().withFlavor("default" to "kogane")
+    beforeVariants(kogane) { variant ->
+        variant.enable = variant.buildType == "release"
+    }
+    onVariants(kogane) { variant ->
+        // Install alongside Yōkai without sharing its app data or updater.
+        variant.applicationId.set("eu.kanade.tachiyomi.kogane")
+    }
 }
 
 dependencies {

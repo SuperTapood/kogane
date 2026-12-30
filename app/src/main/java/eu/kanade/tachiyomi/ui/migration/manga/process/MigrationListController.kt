@@ -285,7 +285,7 @@ class MigrationListController(bundle: Bundle? = null) :
                             ).manga
                         result.copyFrom(newManga)
 
-                        updateManga.await(result.toMangaUpdate())
+                        updateManga.await(result.toSourceDetailsUpdate())
                     } catch (e: CancellationException) {
                         // Ignore cancellations
                         throw e
@@ -395,7 +395,7 @@ class MigrationListController(bundle: Bundle? = null) :
                     )
                     try {
                         localManga.copyFrom(update.manga)
-                        updateManga.await(localManga.toMangaUpdate())
+                        updateManga.await(localManga.toSourceDetailsUpdate())
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

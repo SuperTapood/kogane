@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.util.system.withIOContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.Serializable
@@ -42,7 +43,7 @@ internal class ExtensionApi {
         }
     }
 
-    private suspend fun getExtensions(
+    internal suspend fun getExtensions(
         repo: ExtensionRepo,
     ): List<Extension.Available> {
         val repoBaseUrl = repo.baseUrl
@@ -51,7 +52,9 @@ internal class ExtensionApi {
             fetchProtobufExtensions(repoBaseUrl)
                 ?.takeIf { it.isNotEmpty() }
                 ?: fetchJsonExtensions(repoBaseUrl)
-        } catch (e: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Logger.e(e) { "Failed to get extensions from $repoBaseUrl" }
             emptyList()
         }
@@ -70,7 +73,9 @@ internal class ExtensionApi {
                     .orEmpty()
                     .toAvailableExtensions(repoBaseUrl)
             }
-        } catch (e: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Logger.d(e) { "No protobuf index at $repoBaseUrl, falling back to JSON" }
             null
         }

@@ -25,6 +25,7 @@ import uy.kohesive.injekt.injectLazy
 import yokai.domain.extension.interactor.TrustExtension
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 
 /**
@@ -61,12 +62,29 @@ internal object ExtensionLoader {
 
     private fun getPrivateExtensionDir(context: Context) = File(context.filesDir, "exts")
 
-    fun installPrivateExtensionFile(context: Context, file: File): Boolean {
+    @Synchronized
+    fun installPrivateExtensionFile(
+        context: Context,
+        file: File,
+        expectedPackageName: String? = null,
+        expectedFingerprint: String? = null,
+        replaceExisting: Boolean = true,
+    ): Boolean {
         val extension = context.packageManager.getPackageArchiveInfo(file.absolutePath, PACKAGE_FLAGS)
             ?.takeIf { isPackageAnExtension(it) } ?: return false
+        if (expectedPackageName != null && extension.packageName != expectedPackageName) return false
+        val extensionSignatures = getSignatures(extension).orEmpty()
+        if (extensionSignatures.isEmpty() ||
+            (expectedFingerprint != null && expectedFingerprint !in extensionSignatures)
+        ) {
+            Logger.w { "Extension archive has an unexpected signing certificate." }
+            return false
+        }
+
         val currentExtension = getExtensionPackageInfoFromPkgName(context, extension.packageName)
 
         if (currentExtension != null) {
+            if (!replaceExisting) return true
             if (PackageInfoCompat.getLongVersionCode(extension) <
                 PackageInfoCompat.getLongVersionCode(currentExtension)
             ) {
@@ -74,21 +92,24 @@ internal object ExtensionLoader {
                 return false
             }
 
-            val extensionSignatures = getSignatures(extension)
-            if (extensionSignatures.isNullOrEmpty()) {
-                Logger.e { "Extension to be installed is not signed." }
-                return false
-            }
-
-            if (!extensionSignatures.containsAll(getSignatures(currentExtension)!!)) {
+            val currentSignatures = getSignatures(currentExtension).orEmpty()
+            if (currentSignatures.isEmpty() || !extensionSignatures.containsAll(currentSignatures)) {
                 Logger.e { "Installed extension signature is not matched." }
                 return false
             }
         }
 
-        val target = File(getPrivateExtensionDir(context), "${extension.packageName}.$PRIVATE_EXTENSION_EXTENSION")
+        val directory = getPrivateExtensionDir(context)
+        val target = File(directory, "${extension.packageName}.$PRIVATE_EXTENSION_EXTENSION")
         return try {
-            file.copyTo(target, overwrite = true)
+            directory.mkdirs()
+            val staged = File.createTempFile("extension-", ".tmp", directory)
+            try {
+                file.copyTo(staged, overwrite = true)
+                Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                staged.delete()
+            }
             if (currentExtension != null) {
                 ExtensionInstallReceiver.notifyReplaced(context, extension.packageName)
             } else {
@@ -96,8 +117,7 @@ internal object ExtensionLoader {
             }
             true
         } catch (e: Exception) {
-            Logger.e { "Failed to copy extension file." }
-            target.delete()
+            Logger.e(e) { "Failed to copy extension file." }
             false
         }
     }
@@ -430,7 +450,7 @@ internal object ExtensionLoader {
      */
     private fun getSignatures(pkgInfo: PackageInfo): List<String>? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = pkgInfo.signingInfo!!
+            val signingInfo = pkgInfo.signingInfo ?: return null
             if (signingInfo.hasMultipleSigners()) {
                 signingInfo.apkContentsSigners
             } else {

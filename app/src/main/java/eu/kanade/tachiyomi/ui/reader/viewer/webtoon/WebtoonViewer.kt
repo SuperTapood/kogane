@@ -116,20 +116,7 @@ class WebtoonViewer(val activity: ReaderActivity, val hasMargins: Boolean = fals
                 ViewerNavigation.NavigationRegion.PREV, ViewerNavigation.NavigationRegion.LEFT -> moveToPrevious()
             }
         }
-        recycler.longTapListener = f@{ event ->
-            if (activity.menuVisible || config.longTapEnabled) {
-                val child = recycler.findChildViewUnder(event.x, event.y)
-                if (child != null) {
-                    val position = recycler.getChildAdapterPosition(child)
-                    val item = adapter.items.getOrNull(position)
-                    if (item is ReaderPage) {
-                        activity.onPageLongTap(item)
-                        return@f true
-                    }
-                }
-            }
-            false
-        }
+        frame.longTapListener = activity::showControlsOnLongPress
 
         config.imagePropertyChangedListener = {
             refreshAdapter()
@@ -233,8 +220,7 @@ class WebtoonViewer(val activity: ReaderActivity, val hasMargins: Boolean = fals
 
         if (recycler.isGone) {
             Logger.d { "Recycler first layout" }
-            val pages = chapters.currChapter.pages ?: return
-            moveToPage(pages[min(chapters.currChapter.requestedPage, pages.lastIndex)])
+            moveToPage(chapters.currChapter.startPage ?: return)
             recycler.isVisible = true
         }
     }
@@ -254,6 +240,8 @@ class WebtoonViewer(val activity: ReaderActivity, val hasMargins: Boolean = fals
             Logger.d { "Page $page not found in adapter" }
         }
     }
+
+    override fun getCurrentPages(): Pair<ReaderPage, ReaderPage?>? = (currentPage as? ReaderPage)?.let { it to null }
 
     fun onScrolled(pos: Int? = null) {
         val position = pos ?: layoutManager.findLastEndVisibleItemPosition()

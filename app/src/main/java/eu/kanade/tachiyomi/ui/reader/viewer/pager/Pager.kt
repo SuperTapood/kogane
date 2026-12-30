@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.ui.reader.viewer.pager
 
 import android.content.Context
 import android.os.Parcelable
-import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.viewpager.widget.DirectionalViewPager
@@ -26,7 +25,7 @@ open class Pager(
     /**
      * Long tap listener function to execute when a long tap is detected.
      */
-    var longTapListener: ((MotionEvent) -> Boolean)? = null
+    var longTapListener: (() -> Unit)? = null
 
     var isRestoring = false
 
@@ -47,11 +46,9 @@ open class Pager(
             return true
         }
 
-        override fun onLongTapConfirmed(ev: MotionEvent) {
-            val listener = longTapListener
-            if (listener != null && listener.invoke(ev)) {
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            }
+        override fun onLongTapConfirmed(cancelEvent: MotionEvent) {
+            super@Pager.dispatchTouchEvent(cancelEvent)
+            longTapListener?.invoke()
         }
     }
 
@@ -69,11 +66,19 @@ open class Pager(
      * Dispatches a touch event.
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (gestureDetector.consumeLongTap(ev)) return true
+        val detectorWasEnabled = isGestureDetectorEnabled
         val handled = super.dispatchTouchEvent(ev)
-        if (isGestureDetectorEnabled) {
+        if (detectorWasEnabled && isGestureDetectorEnabled) {
             gestureDetector.onTouchEvent(ev)
         }
         return handled
+    }
+
+    override fun onDetachedFromWindow() {
+        gestureDetector.cancelPendingLongTap()
+        isGestureDetectorEnabled = true
+        super.onDetachedFromWindow()
     }
 
     /**
@@ -113,6 +118,7 @@ open class Pager(
      * Enables or disables the gesture detector.
      */
     fun setGestureDetectorEnabled(enabled: Boolean) {
+        if (!enabled && isGestureDetectorEnabled) gestureDetector.cancelPendingLongTap()
         isGestureDetectorEnabled = enabled
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import co.touchlab.kermit.Logger
 import dev.icerock.moko.resources.StringResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -135,17 +136,14 @@ object SettingsDataScreen : ComposableSettings() {
             if (it == null) return@rememberLauncherForActivityResult
 
             val results = try {
-                Pair(BackupFileValidator().validate(context, it), null)
+                BackupFileValidator().validate(context, it)
             } catch (e: Exception) {
-                Pair(null, e)
+                Logger.w(e) { "Could not read the selected backup" }
+                null
             }
 
             scope.launch {
-                alertDialog.awaitRestoreBackup(
-                    context = context,
-                    uri = it,
-                    pair = results,
-                )
+                alertDialog.awaitRestoreBackup(context, it, results)
             }
         }
 
@@ -252,6 +250,7 @@ object SettingsDataScreen : ComposableSettings() {
 
     @Composable
     private fun getDataGroup(): Preference.PreferenceGroup {
+        val resources = LocalResources.current
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         // TODO
@@ -289,8 +288,8 @@ object SettingsDataScreen : ComposableSettings() {
                             try {
                                 val deletedFiles = chapterCache.clear()
                                 withUIContext {
-                                    context.toast(context.getString(
-                                        MR.plurals.cache_cleared,
+                                    context.toast(resources.getQuantityString(
+                                        MR.plurals.cache_cleared.resourceId,
                                         deletedFiles,
                                         deletedFiles,
                                     ))

@@ -648,6 +648,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 shiftDoublePages()
                 manuallyShiftedPages = true
             }
+            R.id.action_page_actions -> viewer?.getCurrentPages()?.let { (page, extraPage) ->
+                showPageActions(page, extraPage)
+            }
             else -> return super.onOptionsItemSelected(item)
         }
         return true
@@ -1525,11 +1528,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         binding.readerNav.pageSeekbar.value = (if (progress == pages.lastIndex) progress else page.index).toFloat()
     }
 
-    /**
-     * Called from the viewer whenever a [page] is long clicked. A bottom sheet with a list of
-     * actions to perform is shown.
-     */
-    fun onPageLongTap(page: ReaderPage, extraPage: ReaderPage? = null) {
+    /** Shows the image actions for the current page or spread from the toolbar menu. */
+    private fun showPageActions(page: ReaderPage, extraPage: ReaderPage?) {
         val items = if (extraPage != null) {
             listOf(
                 MaterialMenuSheet.MenuSheetItem(
@@ -1592,11 +1592,25 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 ),
             )
         }
-        MaterialMenuSheet(this, items) { _, item ->
+        // A damaged page can decode without reporting an error, so allow a manual refresh.
+        val actions = if (page.chapter.pageLoader?.isLocal == false) {
+            items + listOf(
+                MaterialMenuSheet.MenuSheetItem(8, R.drawable.ic_refresh_24dp, MR.strings.refresh),
+                MaterialMenuSheet.MenuSheetItem(9, R.drawable.ic_open_in_webview_24dp, MR.strings.open_in_webview),
+            )
+        } else {
+            items
+        }
+        MaterialMenuSheet(this, actions) { _, item ->
             when (item) {
                 0 -> shareImage(page)
                 1 -> saveImage(page)
                 2 -> showSetCoverPrompt(page)
+                8 -> {
+                    page.chapter.pageLoader?.retryPage(page)
+                    extraPage?.let { it.chapter.pageLoader?.retryPage(it) }
+                }
+                9 -> openMangaInBrowser()
                 3 -> extraPage?.let { shareImage(it) }
                 4 -> extraPage?.let { saveImage(it) }
                 5 -> extraPage?.let { showSetCoverPrompt(it) }
@@ -1643,6 +1657,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     fun showMenu() {
         if (!menuVisible) {
             setMenuVisibility(true)
+        }
+    }
+
+    fun showControlsOnLongPress() {
+        if (preferences.readWithLongTap().get()) {
+            showMenu()
+            binding.viewerContainer.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
     }
 

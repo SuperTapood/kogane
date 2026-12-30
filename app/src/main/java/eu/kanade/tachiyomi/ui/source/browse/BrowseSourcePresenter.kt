@@ -30,6 +30,7 @@ import eu.kanade.tachiyomi.ui.source.filter.TriStateSectionItem
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchNonCancellableIO
 import eu.kanade.tachiyomi.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.catch
@@ -184,10 +185,11 @@ open class BrowseSourcePresenter(
         this.appliedFilters = filters
 
         // Create a new pager.
-        pager = createPager(
+        val activePager = createPager(
             query,
             filters.takeIf { it.isNotEmpty() || query.isBlank() } ?: source.getFilterList(),
         )
+        pager = activePager
 
         val sourceId = source.id
 
@@ -200,7 +202,7 @@ open class BrowseSourcePresenter(
         // Prepare the pager.
         pagerJob?.cancel()
         pagerJob = presenterScope.launchIO {
-            pager.asFlow()
+            activePager.asFlow()
                 .map { (first, second) ->
                     first to second
                         .map { networkToLocalManga(it, sourceId) }
@@ -221,11 +223,14 @@ open class BrowseSourcePresenter(
                     Logger.e(error) { "Unable to prepare a page" }
                 }
                 .collectLatest { (page, mangas) ->
-                    if (mangas.isEmpty() && page == 1) {
-                        withUIContext { view?.onAddPageError(NoResultsException()) }
-                        return@collectLatest
+                    withUIContext {
+                        if (pager !== activePager) return@withUIContext
+                        if (mangas.isEmpty() && page == 1) {
+                            view?.onAddPageError(NoResultsException())
+                        } else {
+                            view?.onAddPage(page, mangas)
+                        }
                     }
-                    withUIContext { view?.onAddPage(page, mangas) }
                 }
         }
 
@@ -237,14 +242,19 @@ open class BrowseSourcePresenter(
      * Requests the next page for the active pager.
      */
     fun requestNext() {
-        if (!hasNextPage()) return
+        val activePager = pager
+        if (!activePager.hasNextPage) return
 
         nextPageJob?.cancel()
         nextPageJob = presenterScope.launchIO {
             try {
-                pager.requestNextPage()
+                activePager.requestNextPage()
+            } catch (error: CancellationException) {
+                throw error
             } catch (e: Throwable) {
-                withUIContext { view?.onAddPageError(e) }
+                withUIContext {
+                    if (pager === activePager) view?.onAddPageError(e)
+                }
             }
         }
     }
@@ -315,7 +325,7 @@ open class BrowseSourcePresenter(
             val update = source.getMangaUpdate(manga.copy(), listOf(), fetchDetails = true, fetchChapters = false)
             manga.copyFrom(update.manga)
             manga.initialized = true
-            updateManga.await(manga.toMangaUpdate())
+            updateManga.await(manga.toSourceDetailsUpdate())
         } catch (e: Exception) {
             Logger.e(e) { "Something went wrong while trying to initialize manga" }
         }

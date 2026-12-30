@@ -1319,11 +1319,10 @@ class LibraryPresenter(
         }
     }
 
-    /** Returns first unread chapter of a manga */
+    /** Resumes an unfinished chapter or starts the first unread one. */
     fun getFirstUnread(manga: Manga): Chapter? {
         // FIXME: Don't do blocking
-        val chapters = runBlocking { getChapter.awaitAll(manga, true) }
-        return ChapterSort(manga, chapterFilter, preferences).getNextUnreadChapter(chapters, false)
+        return runBlocking { ChapterSort(manga, chapterFilter, preferences).getNextUnreadChapter(getChapter, getHistory) }
     }
 
     /** Update a category's sorting */

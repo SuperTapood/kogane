@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">Yōkai</string>
+    <string name="app_name" translatable="false">Kogane</string>
     <string name="app_short_name" translatable="false">Yōkai</string>
     <string name="app_normalized_name" translatable="false">Yokai</string>
 
@@ -309,6 +309,33 @@
     <string name="other">Other</string>
     <string name="global_search">Global search…</string>
     <string name="label_global_search">Global search</string>
+    <string name="unified_search_hint">Search library and extensions</string>
+    <string name="unified_search_instruction">Enter a title to search your library and installed extensions.</string>
+    <string name="unified_search_progress">Searching sources (%1$d of %2$d)</string>
+    <string name="unified_search_failures">Some sources could not be searched (%1$d).</string>
+    <string name="unified_search_webview">WebView may be needed for %1$d of those sources.</string>
+    <string name="reading_sources">Reading sources</string>
+    <string name="reading_source_description">Reading source, %1$s</string>
+    <string name="reading_source_name_with_language">%1$s (%2$s)</string>
+    <string name="reading_source_option">%1$s\n%2$s</string>
+    <string name="reading_source_use">Use source</string>
+    <string name="reading_source_find">Find more sources</string>
+    <string name="reading_source_check">Check sources</string>
+    <string name="reading_source_none_found">No additional matching sources found</string>
+    <string name="reading_source_unchecked">Unchecked</string>
+    <string name="reading_source_checking">Checking…</string>
+    <string name="reading_source_sample_loaded">Sample page loaded</string>
+    <string name="reading_source_chapters_found">Chapters found</string>
+    <string name="reading_source_pages_found">Pages found</string>
+    <string name="reading_source_no_chapters">No chapters found</string>
+    <string name="reading_source_no_pages">No pages in the sampled chapter</string>
+    <string name="reading_source_invalid_image">Sample image could not be verified</string>
+    <string name="reading_source_webview">May need WebView</string>
+    <string name="reading_source_access_denied">Access denied</string>
+    <string name="reading_source_timed_out">Check timed out</string>
+    <string name="reading_source_failed">Source check failed</string>
+    <string name="reading_source_change_failed">Could not change the reading source</string>
+    <string name="reading_source_save_failed">Could not open or save this title</string>
     <string name="latest">Latest</string>
     <string name="popular">Popular</string>
     <string name="browse">Browse</string>
@@ -512,6 +539,8 @@
     <string name="automatic_orientation">Automatic (based on orientation)</string>
     <string name="actions">Actions</string>
     <string name="show_on_long_press">Show on long press</string>
+    <string name="show_reader_controls_on_long_press">Show reader controls on long press</string>
+    <string name="reader_page_actions">Page actions</string>
     <string name="save_pages_separately">Save pages in separate folders</string>
     <string name="create_folders_by_manga_title">Creates folders according to manga title</string>
     <string name="pref_hide_threshold">Sensitivity for hiding menu on scroll</string>
@@ -772,6 +801,7 @@
     <string name="backup_frequency">Backup frequency</string>
     <string name="max_auto_backups">Max automatic backups</string>
     <string name="invalid_backup_file">Invalid backup file</string>
+    <string name="invalid_backup_file_description">This file may be damaged or use an unsupported format. Try a different backup or create a new one in the original app.</string>
     <string name="invalid_backup_file_type">Invalid backup file type: %1$s\nIt should end with ".proto.gz" or ".json".</string>
     <string name="backup_has_no_manga">Backup does not contain any entries.</string>
     <string name="backup_failed">Backup failed</string>
@@ -782,6 +812,13 @@
     <string name="restore_missing_sources">Missing sources:</string>
     <string name="restore_missing_trackers">Trackers not logged into:</string>
     <string name="restore_content_full">Data from the backup file will be restored.\n\nYou will need to install any missing extensions and log in to tracking services afterwards to use them.</string>
+    <string name="restore_content">Data from the backup file will be restored.</string>
+    <string name="restore_install_sources_explanation">Kogane can install missing extensions inside the app from your extension repositories. If none are configured, it will add Keiyoushi. You can also restore without installing extensions.</string>
+    <string name="restore_and_install_sources">Restore &amp; install</string>
+    <string name="restore_without_sources">Restore only</string>
+    <string name="restore_installing_sources">Installing source extensions</string>
+    <string name="restore_source_unavailable">Could not restore source: %1$s. Check your extension repositories and installed extensions.</string>
+    <string name="restore_sources_failed">Could not restore source extensions. Check your connection and extension repositories.</string>
     <string name="restoring_backup_canceled">Canceled restore</string>
     <string name="backup_restore_invalid_uri">Error: empty URI</string>
     <string name="creating_backup">Creating backup</string>

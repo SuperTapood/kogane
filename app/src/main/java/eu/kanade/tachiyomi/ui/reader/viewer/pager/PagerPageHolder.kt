@@ -44,9 +44,11 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.Default
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.Buffer
@@ -79,42 +81,7 @@ class PagerPageHolder(
      */
     private var errorLayout: ReaderErrorView? = null
 
-    /**
-     * Job for loading the page.
-     */
-    private var loadJob: Job? = null
-
-    /**
-     * Job for status changes of the page.
-     */
-    private var statusJob: Job? = null
-
-    /**
-     * Job for progress changes of the page.
-     */
-    private var progressJob: Job? = null
-
-    /**
-     * Job for loading the page.
-     */
-    private var extraLoadJob: Job? = null
-
-    /**
-     * Job for status changes of the page.
-     */
-    private var extraStatusJob: Job? = null
-
-    /**
-     * Job for progress changes of the page.
-     */
-    private var extraProgressJob: Job? = null
-
-    private var status = Page.State.Ready
-    private var extraStatus = Page.State.Ready
-    private var progress: Int = 0
-    private var extraProgress: Int = 0
-
-    private var scope = MainScope()
+    private val scope = MainScope()
 
     init {
         addView(progressIndicator)
@@ -166,59 +133,41 @@ class PagerPageHolder(
      */
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        cancelProgressJob(1)
-        cancelLoadJob(1)
-        cancelProgressJob(2)
-        cancelLoadJob(2)
+        scope.cancel()
         (pageView as? SubsamplingScaleImageView)?.setOnImageEventListener(null)
     }
 
-    /**
-     * Starts loading the page and processing changes to the page's status.
-     *
-     * @see processStatus
-     */
     private fun launchLoadJob() {
-        loadJob?.cancel()
-        statusJob?.cancel()
-
         val loader = page.chapter.pageLoader ?: return
-        loadJob = scope.launch {
-            loader.loadPage(page)
+        scope.launch { loader.loadPage(page) }
+        val second = extraPage
+        if (second != null) {
+            scope.launch { second.chapter.pageLoader?.loadPage(second) }
         }
-        statusJob = scope.launch {
-            page.statusFlow.collectLatest { processStatus(it) }
-        }
-        val extraPage = extraPage ?: return
-        extraLoadJob = scope.launch {
-            loader.loadPage(extraPage)
-        }
-        extraStatusJob = scope.launch {
-            extraPage.statusFlow.collectLatest { processStatus2(it) }
-        }
-    }
-
-    private fun launchProgressJob() {
-        progressJob?.cancel()
-        progressJob = scope.launch {
-            page.progressFlow.collectLatest { value ->
-                progress = value
-                if (extraPage == null) {
-                    progressIndicator.setProgress(progress)
-                } else {
-                    progressIndicator.setProgress(((progress + extraProgress) / 2 * 0.95f).roundToInt())
-                }
+        scope.launch {
+            val status = if (second == null) {
+                page.statusFlow
+            } else {
+                page.statusFlow.combine(second.statusFlow, ::spreadStatus).distinctUntilChanged()
             }
-        }
-    }
-
-    private fun launchProgressJob2() {
-        val extraPage = extraPage ?: return
-        extraProgressJob?.cancel()
-        extraProgressJob = scope.launch {
-            extraPage.progressFlow.collectLatest { value ->
-                extraProgress = value
-                progressIndicator.setProgress(((progress + extraProgress) / 2 * 0.95f).roundToInt())
+            status.collectLatest { state ->
+                when (state) {
+                    Page.State.Error -> setError()
+                    Page.State.Ready -> setImage()
+                    else -> {
+                        progressIndicator.show()
+                        errorLayout?.isVisible = false
+                        if (state == Page.State.DownloadImage) {
+                            if (second == null) {
+                                page.progressFlow.collect { progressIndicator.setProgress(it) }
+                            } else {
+                                page.progressFlow.combine(second.progressFlow) { first, next ->
+                                    ((first + next) / 2 * 0.95f).roundToInt()
+                                }.collect { progressIndicator.setProgress(it) }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -238,6 +187,10 @@ class PagerPageHolder(
                         }
 
                         override fun onImageLoadError(e: Exception) {
+                            onImageDecodeError()
+                        }
+
+                        override fun onTileLoadError(e: Exception) {
                             onImageDecodeError()
                         }
                     },
@@ -328,106 +281,6 @@ class PagerPageHolder(
                     .start()
             }
         }
-    }
-
-    /**
-     * Called when the status of the page changes.
-     *
-     * @param status the new status of the page.
-     */
-    private suspend fun processStatus(status: Page.State) {
-        when (status) {
-            is Page.State.Queue -> setQueued()
-            is Page.State.LoadPage -> setLoading()
-            is Page.State.DownloadImage -> {
-                launchProgressJob()
-                setDownloading()
-            }
-            is Page.State.Ready -> {
-                if (extraPage == null) {
-                    setImage()
-                }
-                cancelProgressJob(1)
-            }
-            is Page.State.Error -> {
-                setError()
-                cancelProgressJob(1)
-            }
-        }
-    }
-
-    /**
-     * Called when the status of the page changes.
-     *
-     * @param status the new status of the page.
-     */
-    private suspend fun processStatus2(status: Page.State) {
-        when (status) {
-            is Page.State.Queue -> setQueued()
-            is Page.State.LoadPage -> setLoading()
-            is Page.State.DownloadImage -> {
-                launchProgressJob2()
-                setDownloading()
-            }
-            is Page.State.Ready -> {
-                setImage()
-                cancelProgressJob(2)
-            }
-            is Page.State.Error -> {
-                setError()
-                cancelProgressJob(2)
-            }
-        }
-    }
-
-    /**
-     * Cancels loading the page and processing changes to the page's status.
-     */
-    private fun cancelLoadJob(page: Int) {
-        if (page == 1) {
-            loadJob?.cancel()
-            loadJob = null
-            statusJob?.cancel()
-            statusJob = null
-        } else {
-            extraLoadJob?.cancel()
-            extraLoadJob = null
-            extraStatusJob?.cancel()
-            extraStatusJob = null
-        }
-    }
-
-    private fun cancelProgressJob(page: Int) {
-        (if (page == 1) progressJob else extraProgressJob)?.cancel()
-        if (page == 1) {
-            progressJob = null
-        } else {
-            extraProgressJob = null
-        }
-    }
-
-    /**
-     * Called when the page is queued.
-     */
-    private fun setQueued() {
-        progressIndicator.show()
-        errorLayout?.isVisible = false
-    }
-
-    /**
-     * Called when the page is loading.
-     */
-    private fun setLoading() {
-        progressIndicator.show()
-        errorLayout?.isVisible = false
-    }
-
-    /**
-     * Called when the page is downloading.
-     */
-    private fun setDownloading() {
-        progressIndicator.show()
-        errorLayout?.isVisible = false
     }
 
     /**
@@ -581,6 +434,7 @@ class PagerPageHolder(
             errorLayout?.viewer = viewer
             errorLayout?.binding?.actionRetry?.setOnClickListener {
                 page.chapter.pageLoader?.retryPage(page)
+                extraPage?.let { it.chapter.pageLoader?.retryPage(it) }
             }
         }
         val imageUrl = if (withOpenInWebView) {
@@ -892,4 +746,12 @@ class PagerPageHolder(
             0 + (context.resources.configuration?.orientation ?: 0) * 10
         } + item.hashCode()
     }
+}
+
+// Both halves can finish in either order, including after a retry.
+internal fun spreadStatus(first: Page.State, second: Page.State): Page.State = when {
+    first == Page.State.Error || second == Page.State.Error -> Page.State.Error
+    first == Page.State.DownloadImage || second == Page.State.DownloadImage -> Page.State.DownloadImage
+    first == Page.State.Ready -> second
+    else -> first
 }

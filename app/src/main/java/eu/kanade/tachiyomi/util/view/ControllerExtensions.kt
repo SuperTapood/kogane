@@ -85,6 +85,7 @@ fun Controller.setOnQueryTextChangeListener(
     searchView: SearchView?,
     onlyOnSubmit: Boolean = false,
     hideKbOnSubmit: Boolean = true,
+    onSubmit: ((String?) -> Boolean)? = null,
     f: (text: String?) -> Boolean,
 ) {
     searchView?.setOnQueryTextListener(
@@ -100,13 +101,14 @@ fun Controller.setOnQueryTextChangeListener(
 
             override fun onQueryTextSubmit(query: String?): Boolean {
                 if (isControllerVisible) {
+                    val submit = onSubmit ?: f
                     if (hideKbOnSubmit) {
                         val imm =
                             activity?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                ?: return f(query)
+                                ?: return submit(query)
                         imm.hideSoftInputFromWindow(searchView.windowToken, 0)
                     }
-                    return f(query)
+                    return submit(query)
                 }
                 return true
             }

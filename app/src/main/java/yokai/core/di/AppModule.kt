@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.util.chapter.ChapterFilter
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
@@ -38,7 +39,7 @@ import yokai.data.DatabaseHandler
 import yokai.domain.SplashState
 import yokai.domain.storage.StorageManager
 
-fun appModule(app: Application) = module {
+fun appModule(app: Application, bundledSources: List<CatalogueSource>) = module {
     single { app }
 
     single<SqlDriver> {
@@ -118,7 +119,7 @@ fun appModule(app: Application) = module {
 
     single { JavaScriptEngine(app) }
 
-    single { SourceManager(app, get()) }
+    single { SourceManager(app, get(), bundledSources) }
     single { ExtensionManager(app) }
 
     single { DownloadProvider(app) }

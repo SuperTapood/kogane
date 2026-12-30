@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.util.chapter
 
 import eu.kanade.tachiyomi.data.database.models.Chapter
+import eu.kanade.tachiyomi.data.database.models.History
 import eu.kanade.tachiyomi.data.database.models.chapterOrder
 import eu.kanade.tachiyomi.data.database.models.sortDescending
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -8,6 +9,8 @@ import eu.kanade.tachiyomi.domain.manga.models.Manga
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import yokai.domain.chapter.interactor.GetChapter
+import yokai.domain.history.interactor.GetHistory
 
 class ChapterSort(val manga: Manga, val chapterFilter: ChapterFilter = Injekt.get(), val preferences: PreferencesHelper = Injekt.get()) {
 
@@ -38,13 +41,23 @@ class ChapterSort(val manga: Manga, val chapterFilter: ChapterFilter = Injekt.ge
         return chapters.sortedWith(sortComparator(true)).firstOrNull()
     }
 
-    fun <T : Chapter> getNextUnreadChapter(rawChapters: List<T>, andFiltered: Boolean = true): T? {
+    suspend fun getNextUnreadChapter(getChapter: GetChapter, getHistory: GetHistory): Chapter? {
+        val chapters = getChapter.awaitAll(manga, true)
+        val history = if (chapters.count { !it.read && it.last_page_read > 0 } > 1) {
+            getHistory.awaitAllByMangaId(manga.id!!)
+        } else {
+            emptyList()
+        }
+        return getNextUnreadChapter(chapters, history, andFiltered = false)
+    }
+
+    fun <T : Chapter> getNextUnreadChapter(rawChapters: List<T>, history: List<History>, andFiltered: Boolean = true): T? {
         val chapters = when {
             andFiltered -> chapterFilter.filterChapters(rawChapters, manga)
             else -> rawChapters
         }
 
-        return chapters.sortedWith(sortComparator(true)).find { !it.read }
+        return chapters.sortedWith(sortComparator(true)).nextUnreadChapter(history)
     }
 
     fun <T : Chapter> sortComparator(ignoreAsc: Boolean = false): Comparator<T> {
@@ -67,4 +80,14 @@ class ChapterSort(val manga: Manga, val chapterFilter: ChapterFilter = Injekt.ge
             }
         return Comparator(sortFunction)
     }
+}
+
+/** Reading order breaks ties when history is missing, for example after a backup restore. */
+internal fun <T : Chapter> List<T>.nextUnreadChapter(history: List<History>): T? {
+    val started = filter { !it.read && it.last_page_read > 0 }
+    if (started.isEmpty()) return firstOrNull { !it.read }
+    if (started.size == 1 || history.isEmpty()) return started.first()
+
+    val lastRead = history.associate { it.chapter_id to it.last_read }
+    return started.maxByOrNull { lastRead[it.id] ?: 0L }
 }

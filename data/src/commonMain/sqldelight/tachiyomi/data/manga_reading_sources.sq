@@ -1,0 +1,54 @@
+CREATE TABLE manga_reading_sources(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    library_manga_id INTEGER NOT NULL,
+    CHECK (manga_id != library_manga_id),
+    FOREIGN KEY(manga_id) REFERENCES mangas (_id) ON DELETE CASCADE,
+    FOREIGN KEY(library_manga_id) REFERENCES mangas (_id) ON DELETE CASCADE
+);
+
+CREATE INDEX reading_sources_library_manga_idx ON manga_reading_sources(library_manga_id);
+
+findOwner:
+SELECT library_manga_id FROM manga_reading_sources WHERE manga_id = :mangaId;
+
+findAlternates:
+SELECT mangas.* FROM manga_reading_sources
+JOIN mangas ON mangas._id = manga_reading_sources.manga_id
+WHERE library_manga_id = :libraryMangaId
+ORDER BY mangas._id;
+
+findAlternateSourceIds:
+SELECT mangas.source FROM manga_reading_sources
+JOIN mangas ON mangas._id = manga_reading_sources.manga_id
+WHERE library_manga_id = :libraryMangaId;
+
+hasReadingSourceGroup:
+SELECT 1 FROM manga_reading_sources
+WHERE manga_id = :mangaId OR library_manga_id = :mangaId
+LIMIT 1;
+
+hasFavoriteOwner:
+SELECT 1 FROM manga_reading_sources AS links
+JOIN mangas AS alternate ON alternate._id = links.manga_id
+JOIN mangas AS library ON library._id = links.library_manga_id
+WHERE links.manga_id = :mangaId AND alternate.favorite = 0 AND library.favorite = 1
+LIMIT 1;
+
+findFavoriteSourceLinks:
+SELECT alternate.source, alternate.url, links.library_manga_id
+FROM manga_reading_sources AS links
+JOIN mangas AS alternate ON alternate._id = links.manga_id
+JOIN mangas AS library ON library._id = links.library_manga_id
+WHERE library.favorite = 1;
+
+insert:
+INSERT INTO manga_reading_sources (manga_id, library_manga_id)
+VALUES (:mangaId, :libraryMangaId);
+
+delete:
+DELETE FROM manga_reading_sources WHERE manga_id = :mangaId;
+
+moveAlternates:
+UPDATE manga_reading_sources
+SET library_manga_id = :newLibraryMangaId
+WHERE library_manga_id = :oldLibraryMangaId;

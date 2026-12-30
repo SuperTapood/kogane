@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.util.system.withIOContext
+import kotlinx.coroutines.sync.withLock
 import yokai.core.archive.util.archiveReader
 import yokai.core.archive.util.epubReader
 import yokai.i18n.MR
@@ -30,11 +31,14 @@ class ChapterLoader(
      * Assigns the chapter's page loader and loads the its pages. Returns immediately if the chapter
      * is already loaded.
      */
-    suspend fun loadChapter(chapter: ReaderChapter) {
+    suspend fun loadChapter(chapter: ReaderChapter) = chapter.loadMutex.withLock {
+        // A preload can still be running when the reader moves to this chapter.
         if (chapterIsReady(chapter)) {
-            return
+            return@withLock
         }
 
+        chapter.pageLoader?.recycle()
+        chapter.pageLoader = null
         chapter.state = ReaderChapter.State.Loading
         withIOContext {
             Logger.d { "Loading pages for ${chapter.chapter.name}" }
@@ -57,6 +61,8 @@ class ChapterLoader(
 
                 chapter.state = ReaderChapter.State.Loaded(pages)
             } catch (e: Throwable) {
+                chapter.pageLoader?.recycle()
+                chapter.pageLoader = null
                 chapter.state = ReaderChapter.State.Error(e)
                 throw e
             }

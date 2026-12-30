@@ -265,7 +265,7 @@ open class GlobalSearchPresenter(
         val update = source.getMangaUpdate(manga.copy(), listOf(), fetchDetails = true, fetchChapters = false)
         manga.copyFrom(update.manga)
         manga.initialized = true
-        updateManga.await(manga.toMangaUpdate())
+        updateManga.await(manga.toSourceDetailsUpdate())
         return manga
     }
 

@@ -31,6 +31,7 @@ import androidx.core.content.getSystemService
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.icerock.moko.resources.compose.stringResource
+import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.util.system.isShizukuInstalled
 import yokai.i18n.MR
 import yokai.presentation.component.Gap
@@ -43,23 +44,25 @@ internal class PermissionStep : OnboardingStep {
     private var batteryGranted by mutableStateOf(false)
 
     override val isComplete: Boolean
-        get() = installGranted
+        get() = !BuildConfig.INCLUDE_UPDATER || installGranted
 
     @Composable
     override fun Content() {
         val context = LocalContext.current
 
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-            installGranted =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.packageManager.canRequestPackageInstalls()
-                } else {
-                    @Suppress("DEPRECATION")
-                    Settings.Secure.getInt(
-                        context.contentResolver,
-                        Settings.Secure.INSTALL_NON_MARKET_APPS
-                    ) != 0
-                } || context.isShizukuInstalled
+            if (BuildConfig.INCLUDE_UPDATER) {
+                installGranted =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        context.packageManager.canRequestPackageInstalls()
+                    } else {
+                        @Suppress("DEPRECATION")
+                        Settings.Secure.getInt(
+                            context.contentResolver,
+                            Settings.Secure.INSTALL_NON_MARKET_APPS
+                        ) != 0
+                    } || context.isShizukuInstalled
+            }
             notificationGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
                     PackageManager.PERMISSION_GRANTED
@@ -73,26 +76,28 @@ internal class PermissionStep : OnboardingStep {
         Column(
             modifier = Modifier.padding(vertical = Size.medium),
         ) {
-            SectionHeader(stringResource(MR.strings.onboarding_permission_type_required))
+            if (BuildConfig.INCLUDE_UPDATER) {
+                SectionHeader(stringResource(MR.strings.onboarding_permission_type_required))
 
-            PermissionItem(
-                title = stringResource(MR.strings.onboarding_permission_install_apps),
-                subtitle = stringResource(MR.strings.onboarding_permission_install_apps_description),
-                granted = installGranted,
-                onButtonClick = {
-                    val intent =
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                                data = Uri.parse("package:${context.packageName}")
+                PermissionItem(
+                    title = stringResource(MR.strings.onboarding_permission_install_apps),
+                    subtitle = stringResource(MR.strings.onboarding_permission_install_apps_description),
+                    granted = installGranted,
+                    onButtonClick = {
+                        val intent =
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                            } else {
+                                Intent(Settings.ACTION_SECURITY_SETTINGS)
                             }
-                        } else {
-                            Intent(Settings.ACTION_SECURITY_SETTINGS)
-                        }
-                    context.startActivity(intent)
-                },
-            )
+                        context.startActivity(intent)
+                    },
+                )
 
-            Gap(Size.medium)
+                Gap(Size.medium)
+            }
 
             SectionHeader(stringResource(MR.strings.onboarding_permission_type_optional))
 

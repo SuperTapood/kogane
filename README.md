@@ -1,35 +1,47 @@
 <div align="center">
 
-<a href="https://github.com/null2264/yokai">
-    <img src="./.github/readme-images/app-icon.webp" alt="Yokai logo" height="200px" width="200px" />
+<a href="https://github.com/SuperTapood/kogane">
+    <img src="./.github/readme-images/app-icon.webp" alt="Kogane app icon" height="200px" width="200px" />
 </a>
 
-# Yōkai
+# Kogane
 
 </div>
 
 <div align="center">
 
-A free and open source manga reader
+A free and open source manga reader based on Yōkai, with unified search and selectable reading sources.
 
 [![Discord: Mihon](https://img.shields.io/discord/1195734228319617024.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/mihon)
 [![Mirror: GitLab](https://img.shields.io/badge/mirror-GitLab-orange.svg?labelColor=27303D)](https://gitlab.com/null2264/yokai)
 [![Mirror: git.aap](https://img.shields.io/badge/mirror-git.aap-red.svg?labelColor=27303D)](https://git.aap.my.id/null2264/yokai)
 
-[![CI](https://github.com/null2264/yokai/actions/workflows/build_push.yml/badge.svg?labelColor=27303D)](https://github.com/null2264/yokai/actions/workflows/build_push.yml)
+[![CI](https://github.com/SuperTapood/kogane/actions/workflows/build_push.yml/badge.svg?labelColor=27303D)](https://github.com/SuperTapood/kogane/actions/workflows/build_push.yml)
 [![License: Apache-2.0](https://img.shields.io/github/license/null2264/yokai?labelColor=27303D&color=0877d2)](/LICENSE)
 [![Translation status](https://img.shields.io/weblate/progress/yokai?labelColor=27303D&color=946300)](https://hosted.weblate.org/engage/yokai/)
 
 <img src="./.github/readme-images/screens.gif" alt="Yokai screenshots" />
 
-## Download
+## Run Kogane
+
+Open the project in Android Studio, choose the `standardDebug` variant, and run it on a device or emulator with Android 8.0 or newer.
+
+Debug builds include two readable demo sources and one source that simulates a WebView error. A fresh library starts with **Lantern Library** for testing source switching. Search for **Signal Courier** to try adding a title found on all three sources.
+
+The debug build sets up the Keiyoushi, Manti-X, and Suwayomi repositories and downloads 20 starter extensions from Keiyoushi in the background. View them under **Browse → Extensions**.
+
+For a phone install, build `:app:assembleKoganeRelease` and sign the universal APK with your own release key. This build installs separately from Yōkai and Kogane Debug, without demo sources or the upstream updater. Reuse the same key for future updates.
+
+When importing a backup, choose **Restore & install** to install missing source extensions from your configured repositories. If none are configured, Kogane adds Keiyoushi. Sources unavailable in those repositories are listed in the restore log; the library still restores.
+
+## Upstream Yōkai downloads
 
 [![Yokai Stable](https://img.shields.io/github/v/release/null2264/yokai?maxAge=3600&label=Stable&labelColor=06599d&color=043b69&filter=v*)](https://github.com/null2264/yokai/releases)
 [![Yokai Nightly](https://img.shields.io/github/v/release/null2264/yokai-nightly?maxAge=3600&label=Nightly&labelColor=2c2c47&color=1c1c39&filter=r*)](https://github.com/null2264/yokai-nightly/releases)
 
 *Requires Android 8.0 or higher.*
 
-## About Fork
+## About Yōkai
 
 This fork was created for personal usage, the name Yōkai is chosen in theme of my "paranormal" fork collection, all of them are made for personal purposes, to explore the language used to made them, explore new tech, or simply want to add my own twists that may not accepted by upstream as a PR.
 

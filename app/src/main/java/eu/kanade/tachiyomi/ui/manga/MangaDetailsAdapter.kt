@@ -136,6 +136,7 @@ class MangaDetailsAdapter(
         fun mangaPresenter(): MangaDetailsPresenter
         fun prepareToShareManga()
         fun openInWebView()
+        fun showReadingSources()
         fun startDownloadRange(position: Int)
         fun readNextChapter(readingButton: View)
         fun topCoverHeight(): Int

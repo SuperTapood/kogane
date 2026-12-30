@@ -14,7 +14,8 @@ abstract class Pager(var currentPage: Int = 1) {
     var hasNextPage = true
         private set
 
-    protected val results = MutableSharedFlow<Pair<Int, List<SManga>>>()
+    // A cached or bundled source can respond before the UI collector is scheduled.
+    private val results = MutableSharedFlow<Pair<Int, List<SManga>>>(replay = 1)
 
     fun asFlow(): SharedFlow<Pair<Int, List<SManga>>> {
         return results.asSharedFlow()

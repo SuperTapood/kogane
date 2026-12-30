@@ -1,0 +1,9 @@
+CREATE TABLE manga_reading_sources(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    library_manga_id INTEGER NOT NULL,
+    CHECK (manga_id != library_manga_id),
+    FOREIGN KEY(manga_id) REFERENCES mangas (_id) ON DELETE CASCADE,
+    FOREIGN KEY(library_manga_id) REFERENCES mangas (_id) ON DELETE CASCADE
+);
+
+CREATE INDEX reading_sources_library_manga_idx ON manga_reading_sources(library_manga_id);

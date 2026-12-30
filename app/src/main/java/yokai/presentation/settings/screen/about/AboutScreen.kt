@@ -153,18 +153,19 @@ class AboutScreen : Screen() {
                     }
 
                     item {
+                        val appInfo = stringResource(MR.strings.app_info)
+                        val copied = stringResource(MR.strings._copied_to_clipboard, appInfo)
                         TextPreferenceWidget(
                             title = stringResource(MR.strings.version),
                             subtitle = getVersionName(),
                             onPreferenceClick = {
                                 val deviceInfo = CrashLogUtil(context.localeContext).getDebugInfo()
                                 val clipboard = context.getSystemService<ClipboardManager>()!!
-                                val appInfo = context.getString(MR.strings.app_info)
                                 clipboard.setPrimaryClip(ClipData.newPlainText(appInfo, deviceInfo))
                                 scope.launch {
                                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                                         snackbarHostState.showSnackbar(
-                                            message = context.getString(MR.strings._copied_to_clipboard, appInfo),
+                                            message = copied,
                                         )
                                     }
                                 }

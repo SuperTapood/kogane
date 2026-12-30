@@ -195,29 +195,37 @@ interface Manga : SManga {
         get() = chapter_flags and CHAPTER_SORTING_MASK
         set(sort) = setChapterFlags(sort, CHAPTER_SORTING_MASK)
 
-    fun toMangaUpdate(): MangaUpdate {
-        return MangaUpdate(
-            id = id!!,
-            source = source,
-            url = url,
-            artist = artist,
-            author = author,
-            description = description,
-            genres = genre?.split(", ").orEmpty(),
-            title = title,
-            status = status,
-            thumbnailUrl = thumbnail_url,
-            favorite = favorite,
-            lastUpdate = last_update,
-            initialized = initialized,
-            viewerFlags = viewer_flags,
-            hideTitle = hide_title,
-            chapterFlags = chapter_flags,
-            dateAdded = date_added,
-            updateStrategy = update_strategy,
-            memo = safeMemo().encodeMemo(),
-        )
-    }
+    // Extension responses can arrive after the user has changed the saved reading source.
+    fun toSourceDetailsUpdate() = MangaUpdate(
+        id = id!!,
+        artist = ogArtist,
+        author = ogAuthor,
+        description = ogDesc,
+        genres = ogGenre?.split(", ").orEmpty(),
+        title = ogTitle,
+        status = ogStatus,
+        thumbnailUrl = thumbnail_url,
+        initialized = initialized,
+        updateStrategy = update_strategy,
+        memo = safeMemo().encodeMemo(),
+    )
+
+    fun toMangaUpdate(): MangaUpdate = toSourceDetailsUpdate().copy(
+        source = source,
+        url = url,
+        artist = artist,
+        author = author,
+        description = description,
+        genres = genre?.split(", ").orEmpty(),
+        title = title,
+        status = status,
+        favorite = favorite,
+        lastUpdate = last_update,
+        viewerFlags = viewer_flags,
+        hideTitle = hide_title,
+        chapterFlags = chapter_flags,
+        dateAdded = date_added,
+    )
 
     companion object {
 

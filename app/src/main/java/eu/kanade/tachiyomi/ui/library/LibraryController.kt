@@ -92,7 +92,7 @@ import eu.kanade.tachiyomi.ui.main.RootSearchInterface
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.migration.manga.design.PreMigrationController
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
-import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
+import eu.kanade.tachiyomi.ui.source.unifiedsearch.UnifiedSearchController
 import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.moveCategories
 import eu.kanade.tachiyomi.util.system.contextCompatDrawable
@@ -1611,7 +1611,7 @@ open class LibraryController(
     }
 
     override fun globalSearch(query: String) {
-        router.pushController(GlobalSearchController(query).withFadeTransaction())
+        router.pushController(UnifiedSearchController(query).withFadeTransaction())
     }
 
     override fun onActionStateChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
@@ -1904,7 +1904,8 @@ open class LibraryController(
 
         val searchItem = activityBinding?.searchToolbar?.searchItem
         val searchView = activityBinding?.searchToolbar?.searchView
-        activityBinding?.searchToolbar?.setQueryHint(view?.context?.getString(MR.strings.library_search_hint), query.isEmpty())
+        val searchHint = if (isSubClass) MR.strings.library_search_hint else MR.strings.unified_search_hint
+        activityBinding?.searchToolbar?.setQueryHint(view?.context?.getString(searchHint), query.isEmpty())
 
         showAllCategoriesView = showAllCategoriesView ?: (searchView as? MiniSearchView)?.addSearchModifierIcon { context ->
             ImageView(context).apply {
@@ -1927,7 +1928,7 @@ open class LibraryController(
         if (query.isNotEmpty()) {
             if (activityBinding?.searchToolbar?.isSearchExpanded != true) {
                 searchItem?.expandActionView()
-                searchView?.setQuery(query, true)
+                searchView?.setQuery(query, false)
                 searchView?.clearFocus()
             } else {
                 searchView?.setQuery(query, false)
@@ -1937,7 +1938,17 @@ open class LibraryController(
             searchItem?.collapseActionView()
         }
 
-        setOnQueryTextChangeListener(activityBinding?.searchToolbar?.searchView) {
+        setOnQueryTextChangeListener(
+            searchView,
+            onSubmit = { submitted ->
+                if (!isSubClass && !submitted.isNullOrBlank()) {
+                    globalSearch(submitted.trim())
+                    true
+                } else {
+                    search(submitted)
+                }
+            },
+        ) {
             if (!it.isNullOrEmpty() && binding.recyclerCover.isClickable) {
                 showCategories(false)
             }

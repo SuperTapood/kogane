@@ -49,6 +49,7 @@ import uy.kohesive.injekt.api.get
 import yokai.domain.category.interactor.GetCategories
 import yokai.domain.category.interactor.SetMangaCategories
 import yokai.domain.chapter.interactor.GetChapter
+import yokai.domain.manga.MangaRepository
 import yokai.domain.manga.interactor.GetManga
 import yokai.domain.manga.interactor.UpdateManga
 import yokai.domain.manga.models.MangaUpdate
@@ -94,6 +95,10 @@ suspend fun Manga.moveCategories(
     addingToLibrary: Boolean,
     onMangaMoved: () -> Unit,
 ) {
+    if (addingToLibrary && hasSavedReadingSource()) {
+        withUIContext { activity.toast(MR.strings.in_library) }
+        return
+    }
     val getCategories: GetCategories = Injekt.get()
     val categories = getCategories.await()
     val categoriesForManga = this.id?.let { mangaId -> getCategories.awaitByMangaId(mangaId) }.orEmpty()
@@ -165,6 +170,7 @@ suspend fun Manga.addOrRemoveToFavorites(
     scope: CoroutineScope = GlobalScope,
 ): Snackbar? {
     if (!favorite) {
+        if (hasSavedReadingSource()) return withUIContext { view.snack(MR.strings.in_library) }
         if (checkForDupes) {
             val duplicateManga = getManga.awaitDuplicateFavorite(this.title, this.source)
             if (duplicateManga != null) {
@@ -342,6 +348,11 @@ suspend fun Manga.addOrRemoveToFavorites(
         }
     }
     return null
+}
+
+private suspend fun Manga.hasSavedReadingSource(): Boolean {
+    val mangaId = id ?: return false
+    return Injekt.get<MangaRepository>().hasFavoriteReadingSourceOwner(mangaId)
 }
 
 private suspend fun Manga.showSetCategoriesSheet(

@@ -31,6 +31,9 @@ interface BaseViewer {
      */
     fun moveToPage(page: ReaderPage, animated: Boolean = true)
 
+    /** The current page and, in a spread, the facing page. */
+    fun getCurrentPages(): Pair<ReaderPage, ReaderPage?>?
+
     /**
      * Moves to the next page.
      */

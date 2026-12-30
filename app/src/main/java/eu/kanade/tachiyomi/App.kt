@@ -51,6 +51,7 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
+import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.ui.library.LibraryPresenter
 import eu.kanade.tachiyomi.ui.recents.RecentsPresenter
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
@@ -111,7 +112,7 @@ open class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.F
         }
 
         startKoin {
-            modules(preferenceModule(this@App), appModule(this@App), domainModule())
+            modules(preferenceModule(this@App), appModule(this@App, bundledSources()), domainModule())
         }
         initExpensiveComponents(this)
 
@@ -252,6 +253,8 @@ open class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.F
     protected open fun setupNotificationChannels() {
         Notifications.createChannels(this)
     }
+
+    protected open fun bundledSources(): List<CatalogueSource> = emptyList()
 
     private inner class DisableIncognitoReceiver : BroadcastReceiver() {
         private var registered = false

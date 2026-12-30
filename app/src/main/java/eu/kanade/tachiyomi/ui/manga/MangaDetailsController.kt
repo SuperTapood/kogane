@@ -28,6 +28,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.annotation.FloatRange
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import androidx.appcompat.widget.PopupMenu
@@ -97,7 +98,8 @@ import eu.kanade.tachiyomi.ui.recents.RecentsController
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
 import eu.kanade.tachiyomi.ui.source.BrowseController
 import eu.kanade.tachiyomi.ui.source.browse.BrowseSourceController
-import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
+import eu.kanade.tachiyomi.ui.source.unifiedsearch.ReadingSourcesDialog
+import eu.kanade.tachiyomi.ui.source.unifiedsearch.UnifiedSearchController
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.addOrRemoveToFavorites
 import eu.kanade.tachiyomi.util.chapter.updateTrackChapterMarkedAsRead
@@ -209,6 +211,7 @@ class MangaDetailsController :
     val shouldLockIfNeeded: Boolean
     val fromCatalogue = args.getBoolean(FROM_CATALOGUE_EXTRA, false)
     private var trackingBottomSheet: TrackingBottomSheet? = null
+    private var readingSourcesDialog: AlertDialog? = null
     private var startingRangeChapterPos: Int? = null
     private var rangeMode: RangeMode? = null
     private var editMangaDialog: EditMangaDialog? = null
@@ -493,6 +496,8 @@ class MangaDetailsController :
         adapter = null
         finishFloatingActionMode()
         trackingBottomSheet = null
+        readingSourcesDialog?.dismiss()
+        readingSourcesDialog = null
         super.onDestroyView(view)
     }
 
@@ -814,7 +819,11 @@ class MangaDetailsController :
 
     fun showError(message: String) {
         binding.swipeRefresh.isRefreshing = presenter.isLoading
-        view?.snack(message)
+        view?.snack(message) {
+            if (!presenter.isLockedFromSearch) {
+                setAction(MR.strings.reading_sources) { showReadingSources() }
+            }
+        }
     }
 
     fun showChaptersRemovedPopup(deletedChapters: List<ChapterItem>) {
@@ -1230,6 +1239,7 @@ class MangaDetailsController :
             presenter.hasBookmark() && !presenter.isLockedFromSearch
         menu.findItem(R.id.action_migrate)?.isVisible = !presenter.isLockedFromSearch &&
             !presenter.manga.isLocal() && presenter.manga.favorite
+        menu.findItem(R.id.action_reading_sources)?.isVisible = !presenter.isLockedFromSearch
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -1242,6 +1252,7 @@ class MangaDetailsController :
                 editMangaDialog?.showDialog(router)
             }
             R.id.action_open_in_web_view -> openInWebView()
+            R.id.action_reading_sources -> showReadingSources()
             R.id.action_refresh_tracking -> presenter.refreshTracking(true)
             R.id.action_migrate ->
                 if (!isNotOnline()) {
@@ -1354,6 +1365,26 @@ class MangaDetailsController :
         } catch (e: Exception) {
             context.toast(e.message)
         }
+    }
+
+    override fun showReadingSources() {
+        if (needsToBeUnlocked() || readingSourcesDialog?.isShowing == true) return
+        val activity = activity ?: return
+        val manga = manga ?: return
+        readingSourcesDialog = ReadingSourcesDialog(
+            activity,
+            manga,
+            presenter.preferences,
+            presenter.sourceManager,
+            viewScope,
+        ) { selected ->
+            if (selected.id != manga.id || selected.favorite != manga.favorite) {
+                router.replaceTopController(
+                    MangaDetailsController(selected, fromCatalogue, shouldLockIfNeeded = shouldLockIfNeeded)
+                        .withFadeTransaction(),
+                )
+            }
+        }.show()
     }
 
     override fun openInWebView() {
@@ -1629,7 +1660,7 @@ class MangaDetailsController :
 
     fun globalSearch(text: String) {
         if (isNotOnline()) return
-        router.pushController(GlobalSearchController(text).withFadeTransaction())
+        router.pushController(UnifiedSearchController(text).withFadeTransaction())
     }
 
     override fun showFloatingActionMode(view: TextView, content: String?, isTag: Boolean) {
