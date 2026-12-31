@@ -54,15 +54,23 @@ internal class BatCaveReader private constructor(
         view.loadUrl(url)
         val result = withTimeoutOrNull(10_000) {
             var candidate: String? = null
+            var restoredPage = false
             while (candidate == null) {
                 delay(150)
                 if (browser !== view) break
-                if (view.url != url) continue
+                // A first visit can return through the site's landing page without the fragment.
+                // Only restore it on the original chapter, once, after the navigation completes.
+                if (!restoredPage && view.url == chapter && view.progress == 100) {
+                    restoredPage = true
+                    view.loadUrl(url)
+                    continue
+                }
+                if (view.url != url || view.progress != 100) continue
                 val value = suspendCancellableCoroutine<String> { continuation ->
                     view.evaluateJavascript(
                         """
                         (() => {
-                            if (document.readyState === 'loading') return '';
+                            if (document.readyState !== 'complete' || location.href !== ${JsonPrimitive(url)}) return '';
                             const img = document.querySelector('img.reader__item[alt="Page: $number"]');
                             return img?.currentSrc || img?.src || '';
                         })()
@@ -96,6 +104,15 @@ internal class BatCaveReader private constructor(
                 """
                 (async () => {
                     try {
+                        // On a first visit the site's service worker may still be activating.
+                        const workers = navigator.serviceWorker;
+                        if (workers && !workers.controller) {
+                            const registration = await workers.getRegistration();
+                            if (registration?.installing || registration?.waiting) {
+                                await Promise.race([workers.ready, new Promise(resolve => setTimeout(resolve, 1500))]);
+                            }
+                        }
+                        if (location.href !== ${JsonPrimitive("$chapter#page-$page")}) throw Error();
                         const response = await fetch(${JsonPrimitive(url)}, {redirect: 'error'});
                         if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/')) {
                             throw Error();
@@ -122,6 +139,11 @@ internal class BatCaveReader private constructor(
     }
 
     private fun createBrowser() = WebView(context).apply {
+        // The extension's HTTP client uses the default WebView cookie jar. Keep the site's
+        // own reader state in one persistent profile, independent of extension requests.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            WebViewCompat.setProfile(this, "KoganeBatCave")
+        }
         setDefaultSettings()
         settings.allowFileAccess = false
         settings.allowContentAccess = false
@@ -141,7 +163,7 @@ internal class BatCaveReader private constructor(
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.url.toString().substringBefore('#') != chapter
+                !request.isForMainFrame || !isReaderNavigation(request.url.toString(), chapter)
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val uri = request.url
@@ -172,6 +194,9 @@ internal class BatCaveReader private constructor(
             if (site.trimEnd('/') != SITE || !chapterPath.matches(path)) return null
             return BatCaveReader(context.applicationContext, SITE + path)
         }
+
+        internal fun isReaderNavigation(target: String, chapter: String): Boolean =
+            target.substringBefore('#') == chapter || target.substringBefore('?').substringBefore('#') == "$SITE/_c"
 
         internal fun matchesPage(src: String, chapter: String, number: Int): Boolean {
             val url = src.toHttpUrlOrNull() ?: return false

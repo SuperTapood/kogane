@@ -29,6 +29,20 @@ import org.junit.jupiter.api.Test
 
 class HttpPageLoaderTest {
     @Test
+    fun `reader can return from the site landing page only to its own chapter`() {
+        val chapter = "https://batcave.biz/reader/10574/69768"
+        val landing = "https://batcave.biz/_c"
+        assertTrue(BatCaveReader.isReaderNavigation(landing, chapter))
+        assertTrue(BatCaveReader.isReaderNavigation("$landing?next=reader", chapter))
+        assertTrue(BatCaveReader.isReaderNavigation(chapter, chapter))
+        assertTrue(BatCaveReader.isReaderNavigation("$chapter#page-4", chapter))
+        assertFalse(BatCaveReader.isReaderNavigation("http://batcave.biz/_c", chapter))
+        assertFalse(BatCaveReader.isReaderNavigation("https://batcave.biz.example.org/_c", chapter))
+        assertFalse(BatCaveReader.isReaderNavigation("$landing/other", chapter))
+        assertFalse(BatCaveReader.isReaderNavigation("https://batcave.biz/reader/10574/69767", chapter))
+    }
+
+    @Test
     fun `downloads reuse the validated replacement for the same page without a second request`() = runBlocking {
         val source = mockk<HttpSource>()
         val cache = mockk<ChapterCache>()
